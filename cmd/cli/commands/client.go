@@ -154,7 +154,7 @@ func sendRequest(method, url string, data []byte) (*http.Response, error) {
 
 	if err := checkBeforeWrite(method); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
-		exit(1)
+		exit(failCode)
 		return nil, err
 	}
 
@@ -167,7 +167,7 @@ func sendRequest(method, url string, data []byte) (*http.Response, error) {
 		// a CLI too old for the server stops here
 		resp.Body.Close()
 		fmt.Fprintln(os.Stderr, "Error:", err)
-		exit(1)
+		exit(failCode)
 		return nil, err
 	}
 	return resp, nil

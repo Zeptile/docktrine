@@ -10,6 +10,12 @@ import (
 // BodyLimit is the largest request body outside the registry.
 const BodyLimit = 4 << 20
 
+// checkPath takes a recording of requests, as large as the gateway does.
+const (
+	checkPath      = "/api/firewall/check"
+	checkBodyLimit = 8 << 20
+)
+
 // LimitBody reads request bodies of up to limit bytes, refusing larger
 // ones. The server streams bodies so registry uploads (/v2) of any size
 // can be written to disk as they arrive; everything else gets its body
@@ -18,6 +24,10 @@ func LimitBody(limit int) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		if streams(c.Path()) || !c.Request().IsBodyStream() {
 			return c.Next()
+		}
+		limit := limit
+		if c.Path() == checkPath {
+			limit = max(limit, checkBodyLimit)
 		}
 		data, err := io.ReadAll(io.LimitReader(c.Context().RequestBodyStream(), int64(limit)+1))
 		if err != nil {

@@ -92,3 +92,23 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Errorf("policy %s", csp)
 	}
 }
+
+// A check takes more than the rest of the API, and not without bound.
+func TestCheckBodyIsLimited(t *testing.T) {
+	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: BodyLimit})
+	app.Use(LimitBody(BodyLimit))
+	app.Post("/*", func(c *fiber.Ctx) error { return c.SendStatus(200) })
+	for _, c := range []struct {
+		path string
+		size int
+		want int
+	}{{checkPath, checkBodyLimit, 200}, {checkPath, checkBodyLimit + 1, 413}, {"/api/firewall/bans", BodyLimit + 1, 413}} {
+		resp, err := app.Test(httptest.NewRequest("POST", c.path, bytes.NewReader(make([]byte, c.size))), -1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != c.want {
+			t.Errorf("%s with %d bytes: status %d, want %d", c.path, c.size, resp.StatusCode, c.want)
+		}
+	}
+}

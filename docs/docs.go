@@ -5082,6 +5082,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/firewall/check": {
+            "post": {
+                "description": "Runs requests through a firewall built for the check on the gateway and thrown away: the rules, virtual patches and version that really run, always judged as block. Nothing is applied, nothing reaches the app, and neither events nor requests are kept. Give route, or app and env (which needn't be deployed yet, with firewall). firewall is http.firewall as docktrine.yaml has it; without it, what runs now. A request is {name, method, target (raw, encodings and all), headers, body or body_base64, protocol (HTTP/1.1, HTTP/2.0 or HTTP/3.0)}; one without a Host gets the route's. Take secrets out first. At most 1000 requests and 8 MB. passed is true only when every request was checked and none refused; those that couldn't be checked are listed with why. Rate limits, bans, allow and deny aren't checked. 503: the check couldn't run (the load balancer is off, away, too old or busy), which isn't a pass. Needs apps.deploy on the environment, or routes.manage for a route that isn't an app's.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "What a route's firewall would do with requests",
+                "parameters": [
+                    {
+                        "description": "The settings and requests",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFCheckBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFCheckResult"
+                        }
+                    }
+                }
+            }
+        },
         "/firewall/events": {
             "get": {
                 "description": "Newest first, as stored from the gateway (kept for\nlb.Settings.firewall_events). Only the events of routes the\ncaller may see. Each links to its route and to its\nenvironment's logs around it.",
@@ -13730,6 +13764,76 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CheckExclusion": {
+            "type": "object",
+            "properties": {
+                "also": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "joined": {
+                    "description": "It covers all that's under path, asked for or not",
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The path prefix; empty when why says what's in the way",
+                    "type": "string"
+                },
+                "paths": {
+                    "description": "The refused paths, and the others among the requests it would cover",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "why": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.CheckedRequest": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "description": "Why it wasn't checked; empty for a refused one",
+                    "type": "string"
+                },
+                "index": {
+                    "description": "Its place in the requests given, from 0",
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.MatchedRule"
+                    }
+                },
+                "status": {
+                    "description": "What a visitor would get: 403, or 413 for a body over the limit",
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.ConnectService": {
             "type": "object",
             "properties": {
@@ -14865,6 +14969,38 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.LoggedRule": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.MatchedRule": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "rule": {
+                    "description": "0 for a body over the limit",
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "variable": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.MinimumRequest": {
             "type": "object",
             "properties": {
@@ -15574,6 +15710,119 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/wafcandidates.Source"
                     }
+                }
+            }
+        },
+        "handlers.WAFCheckBody": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "firewall": {
+                    "description": "http.firewall as docktrine.yaml has it, on top of the load balancer's\ndefault: {} is the default alone. Left out, the settings that run now",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.FirewallOptions"
+                        }
+                    ]
+                },
+                "requests": {
+                    "description": "1 to 1000",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/requests.Request"
+                    }
+                },
+                "route": {
+                    "description": "The route, or an app's environment",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.WAFCheckResult": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "deployed": {
+                    "description": "Checked against what runs now, not settings given",
+                    "type": "boolean"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "exclusions": {
+                    "description": "What would let the refused ones through",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CheckExclusion"
+                    }
+                },
+                "firewall": {
+                    "$ref": "#/definitions/lb.Firewall"
+                },
+                "logged": {
+                    "type": "integer"
+                },
+                "logged_rules": {
+                    "description": "Rules that matched requests that weren't refused",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.LoggedRule"
+                    }
+                },
+                "mode": {
+                    "description": "The mode the settings have. The check judges as block in any case",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "passed": {
+                    "description": "Every request was checked, and none refused",
+                    "type": "boolean"
+                },
+                "patch_set": {
+                    "description": "The virtual patches it ran, as GET /firewall/patches has their version",
+                    "type": "string"
+                },
+                "refused": {
+                    "description": "Requests refused; that matched rules without being refused; and that\nweren't checked, which says nothing about them",
+                    "type": "integer"
+                },
+                "requests": {
+                    "description": "The refused requests and those not checked, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CheckedRequest"
+                    }
+                },
+                "route_id": {
+                    "description": "0 for an environment that isn't deployed yet",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "stopped": {
+                    "description": "Why it stopped before the last request",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "unchecked": {
+                    "type": "integer"
                 }
             }
         },
@@ -20338,6 +20587,41 @@ const docTemplate = `{
                 },
                 "tags": {
                     "type": "integer"
+                }
+            }
+        },
+        "requests.Request": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "body_base64": {
+                    "description": "A body that isn't text, instead of Body",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "method": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "description": "HTTP/1.1, HTTP/2.0, HTTP/3.0, or empty when the file doesn't say",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "Raw, encodings and all",
+                    "type": "string"
                 }
             }
         },

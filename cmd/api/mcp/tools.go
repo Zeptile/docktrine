@@ -1550,6 +1550,42 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "check_firewall", Title: "Check requests against a firewall",
+		Description: `What a route's firewall would do with requests, before a release: they run through a firewall built for the check on the gateway and thrown away, with the rules, virtual patches and version that really run, always judged as block. Nothing is applied, nothing reaches the app, and no event is kept. Use it with the requests the app's code makes (methods, content types, parameter names and typical values, with the Origin and Referer a browser sends) after changing them, or to see whether an exclusion is enough. Give route, or app and env. firewall is the environment's http.firewall from the local docktrine.yaml, as JSON ({} when it has none): what the next deploy would run. Without it, what runs now. passed is true only when every request was checked and none refused: unchecked ones, a stopped check or an error (the load balancer away, too old or busy) aren't a pass. requests has the refused ones with the rules they matched, exclusions what would let them through (or why there's none). Only for requests that are really the app's: each exclusion is a hole, so show the user each one and ask before adding any. An app's go in its docktrine.yaml under http.firewall.exclusions as {rule, path}, then a deploy; any other route's with add_firewall_exclusion. Never send real passwords, tokens, cookies or people's data: use made-up values. For a browser's recording (HAR), use docktrine waf check in the CLI, which takes secrets out and can write the exclusions. Rate limits, bans, allow and deny aren't checked. Needs apps.deploy on the environment, or routes.manage for a route that isn't an app's.`,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"route":    num("Route ID (from list_routes)"),
+			"app":      str("The app, with env, instead of route"),
+			"env":      str("The environment, with app; it needn't be deployed yet when firewall is given"),
+			"firewall": obj(`http.firewall as docktrine.yaml has it: {mode, paranoia, body_limit: "256KB", over_limit: {uploads, others, upload_types}, exclusions: [{rule, path}], patches_off: ["VP-0001"]}. {} is the load balancer's default; left out, what runs now`),
+			"requests": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": `1 to 1000 of {name, method, target: the raw path and query, headers: {}, body (or body_base64), protocol: HTTP/1.1 (default), HTTP/2.0 or HTTP/3.0}. Without a Host header, the route's hostname`},
+		},
+		Required: []string{"requests"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			if n, ok := a.integer("route"); ok {
+				body["route"] = n
+			}
+			for _, k := range []string{"app", "env"} {
+				if v := a.str(k); v != "" {
+					body[k] = v
+				}
+			}
+			if (body["app"] == nil) != (body["env"] == nil) || (body["route"] == nil) == (body["app"] == nil) {
+				a.fail("give route, or app and env")
+			}
+			if f := a.object("firewall", false); f != nil {
+				body["firewall"] = f
+			}
+			list, ok := a.m["requests"].([]any)
+			if !ok || len(list) == 0 {
+				a.fail("requests must be a list of requests")
+			}
+			body["requests"] = list
+			return request{method: "POST", path: "/api/firewall/check", body: body}
+		},
+	},
+	{
 		Name: "put_away_firewall_suggestion", Title: "Put a firewall suggestion away",
 		Description: `Say that one of suggest_firewall_exclusions' likely or unclear suggestions isn't the app's own request, with the reason: it's hidden for everyone, and its waf-suggestion alert resolves. undo: true shows it again; by itself it only comes back if it covers a new path. The firewall itself doesn't change: it keeps refusing those requests. Give id (the reply's route_id), rule and path exactly as the suggestion has them. Takes apps.deploy on the app's environment, and routes.manage for a route that isn't an app's. Ask the user before putting one away: if it was the app's after all, visitors stay refused and nobody hears of it.`,
 		Permission:  access.AppsDeploy, Idempotent: true,
