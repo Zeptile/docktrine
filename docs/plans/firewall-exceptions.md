@@ -206,15 +206,22 @@ An exclusion's path is a prefix, and a hole. So it's the narrowest one that
 covers the requests seen:
 
 - `/api/bookings/8f3a/seats` and `/api/bookings/77b0/seats` differ in a
-  segment that looks like an ID (a number, a UUID, a long random word): the
-  prefix stops before it, at `/api/bookings/`.
-- Paths that share only the first segment stay apart, up to 5 of them. Past
-  that, their shared prefix is offered, with what else it covers.
+  segment that looks like an ID (a number, a UUID, a long random word, an
+  e-mail address): the prefix stops before it, at `/api/bookings/`. A short one
+  such as `8f3a` only counts next to another like it. Versions (`v2`) and names
+  with a number (`oauth2`) aren't IDs, or `/api/v1` and `/api/v2` would become
+  all of `/api/`.
+- Other paths stay apart, up to 5 that share their first segment. Past that,
+  the deepest directory they share is offered, with what else it covers, and
+  only as many are joined as it takes.
+- A rule with paths under more than 5 first segments matches all over the
+  route: they're listed, not offered.
 - `/` is never offered.
 - A prefix covers more than its path: `/search` is also `/searches`. The
   answer says so when the route has seen such a path.
 - A path the exclusion's own check refuses (spaces, quotes) is shown, not
-  offered.
+  offered. Neither is one with `%`, `//`, `.` or `..` in it, or one the gateway
+  cut for its length.
 
 ## Into docktrine.yaml
 
@@ -225,7 +232,8 @@ showing the change:
   the file is read again afterwards: it has to say the same as before plus the
   exclusions, or nothing is written.
 - With anchors or a one-line `{ }` where it would have to write, it prints
-  instead and says why.
+  instead and says why. An exclusion that's there already, or in a wider one,
+  isn't added again.
 - Each gets a comment with the rule's message, never what matched: a value can
   be someone's password.
 - It writes only for the environment asked for, and names the file's other
