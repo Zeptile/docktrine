@@ -155,8 +155,9 @@ func (h *Handler) dashboardLB(ctx context.Context, envs []database.Environment, 
 
 // Kinds of Attention for the firewall's alerts
 const (
-	attentionBlocks    = "blocks"
-	attentionWAFClient = "waf-client"
+	attentionBlocks        = "blocks"
+	attentionWAFClient     = "waf-client"
+	attentionWAFSuggestion = "waf-suggestion"
 )
 
 // wafAttention is an item for each open firewall alert, linked to its
@@ -179,6 +180,12 @@ func wafAttention(alerts []database.Alert, routes []lb.Route) []Attention {
 		case gateway.AlertWAFClient:
 			out = append(out, Attention{"warning", attentionWAFClient, a.Subject, "sets off the firewall on many routes", a.Message,
 				"#/firewall?client=" + url.QueryEscape(a.Subject) + "&window=1h&by=route"})
+		case gateway.AlertWAFSuggestion:
+			link := "#/firewall?action=blocked&window=7d&by=rule"
+			if id, ok := ids[a.Subject]; ok {
+				link = fmt.Sprintf("#/firewall?route=%d&action=blocked&window=7d&by=rule", id)
+			}
+			out = append(out, Attention{"warning", attentionWAFSuggestion, a.Subject, "refuses what looks like the app's own requests", a.Message, link})
 		}
 	}
 	return out

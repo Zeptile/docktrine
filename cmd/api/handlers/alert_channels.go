@@ -42,6 +42,7 @@ var alertKinds = []AlertKind{
 	{gateway.AlertFirewall, "A route's port isn't open in the gateway's firewall"},
 	{gateway.AlertWAFBlocks, "The web application firewall blocks more than usual on a route"},
 	{gateway.AlertWAFClient, "One client sets the web application firewall off on many routes"},
+	{gateway.AlertWAFSuggestion, "The web application firewall refuses what looks like an app's own requests"},
 	{hub.AlertMember, "A node on the private network is down"},
 	{hub.AlertHub, "The gateway's WireGuard agent isn't working"},
 	{hub.AlertDNS, "The private network's DNS doesn't answer devices"},

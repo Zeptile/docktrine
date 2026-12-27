@@ -91,6 +91,7 @@
       case "errors": return `${a.subject} is answering with errors`;
       case "blocks": return `${a.subject} is blocking many more requests than usual`;
       case "waf-client": return `${a.subject} is setting off the firewall on many routes`;
+      case "waf-suggestion": return `${a.subject} is refusing what looks like the app's own requests`;
       default: return `${a.title} from ${a.subject}`;
     }
   }
@@ -485,8 +486,8 @@
   }
 
   // Typed by kind, so that a new kind without its button fails svelte-check
-  const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints, blocks: ShieldHalf, "waf-client": ShieldHalf };
-  const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route", blocks: "Its events", "waf-client": "Its events" };
+  const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints, blocks: ShieldHalf, "waf-client": ShieldHalf, "waf-suggestion": ShieldHalf };
+  const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route", blocks: "Its events", "waf-client": "Its events", "waf-suggestion": "Its events" };
 
   const attentionItems = (d: Dashboard): Item[] => d.attention.map((a, i) => ({
     id: `${a.kind} ${a.subject} ${i}`, level: a.severity === "failed" ? "bad" : "warn",

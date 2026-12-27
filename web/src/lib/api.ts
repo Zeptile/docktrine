@@ -2311,7 +2311,7 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend" | "blocks" | "waf-client";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend" | "blocks" | "waf-client" | "waf-suggestion";
   subject: string;
   title: string;
   detail: string;

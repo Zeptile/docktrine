@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -5646,7 +5646,7 @@ const docTemplate = `{
         },
         "/firewall/suggestions": {
             "get": {
-                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
+                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
                 "produces": [
                     "application/json"
                 ],
@@ -8798,6 +8798,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes/{id}/firewall/put-away": {
+            "post": {
+                "description": "Hides one of the route's suggestions (GET /firewall/suggestions), likely or unclear, and its waf-suggestion alert, for everyone, with the reason. It comes back when it's undone, or by itself once it covers a path it didn't. The firewall doesn't change. Putting it away again replaces the reason. For whoever may deploy the app, or has routes.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Put a firewall suggestion away: not the app's",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The suggestion's rule and path, and why it isn't the app's",
+                        "name": "suggestion",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PutAwayBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.WAFPutAway"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Undoes putting it away, given the same rule and path (put_away in GET /firewall/suggestions). For whoever may put one away.",
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Show a firewall suggestion again",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Its rule",
+                        "name": "rule",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Its path",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/routes/{id}/rate-limits": {
             "put": {
                 "description": "Replaces the route's rate limits, keeping everything else; []\nremoves them. Each is path (a prefix; none is every path),\nmethods, requests, per (1s to 24h) and mode (off, detect or\nblock), counted per visitor. preset: \"sign-in\" fills in what's\nleft out: POST /login, 10 a minute, block. Works on\nDocktrine's own routes too; not on routes from deploys\n(docktrine.yaml's http.rate_limits sets theirs), nor tcp and\nudp routes. With dry_run, nothing changes: the reply is the\nplan.",
@@ -11650,6 +11726,33 @@ const docTemplate = `{
                 },
                 "requests": {
                     "description": "Requests: a request that matches several rules counts once",
+                    "type": "integer"
+                }
+            }
+        },
+        "database.WAFPutAway": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "places": {
+                    "description": "The paths it covered then, without their IDs",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "put_away_at": {
+                    "type": "string"
+                },
+                "put_away_by": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rule": {
                     "type": "integer"
                 }
             }
@@ -15136,6 +15239,24 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.PutAwayBody": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "As the suggestions were asked for; the last 7 days if left out",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.QuarantineRequest": {
             "type": "object",
             "properties": {
@@ -15959,6 +16080,13 @@ const docTemplate = `{
                 "over_limit": {
                     "description": "Requests with a body over the limit: body_limit is what changes that",
                     "type": "integer"
+                },
+                "put_away": {
+                    "description": "Put away as not the app's, newest first: neither listed nor counted\nabove, unless they cover a new path since",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.WAFPutAway"
+                    }
                 },
                 "route_id": {
                     "type": "integer"

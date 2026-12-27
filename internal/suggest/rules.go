@@ -70,10 +70,16 @@ func never(rule int) string {
 
 var plainType = regexp.MustCompile(`^(application|text)/[a-z0-9.+-]+$`)
 
+// formRules are the rules form may say yes to.
+var formRules = []int{911100, 920420, 943110, 943120}
+
 // form says whether an event is about its request's form, not about what's in
 // it. Only those can be likely: no evidence tells an attack in a value from a
 // customer's text.
 func form(e *database.WAFEvent) bool {
+	if !slices.Contains(formRules, e.RuleID) {
+		return false
+	}
 	switch e.RuleID {
 	case 911100: // the method
 		// With a file's name, it's a scanner leaving one behind

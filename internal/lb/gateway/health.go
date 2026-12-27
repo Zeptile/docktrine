@@ -37,7 +37,7 @@ const (
 
 // AlertKinds are every kind above and the firewall's (waf_alerts.go), for
 // whoever lists them.
-var AlertKinds = []string{AlertInstance, AlertRoutesPending, AlertCertExpiry, AlertCertMissing, AlertPortTaken, AlertFirewall, AlertWAFBlocks, AlertWAFClient}
+var AlertKinds = []string{AlertInstance, AlertRoutesPending, AlertCertExpiry, AlertCertMissing, AlertPortTaken, AlertFirewall, AlertWAFBlocks, AlertWAFClient, AlertWAFSuggestion}
 
 // How long before something counts as wrong.
 const (
