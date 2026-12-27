@@ -207,7 +207,17 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Trap: `web/src/lib/api.ts` can't be imported by a value in `npm test` (parameter properties), so `suggestions.ts` gets `api.firewall` passed in.
     - Checked on the real API with a seeded database, no Docker and no gateway; not yet with events a real gateway sent (step 12's rehearsal).
     - Left: `docs/assets/screenshots/firewall-*`, `firewall-events-*`, `firewall-bans-*`, `environment-*` and `vulnerabilities-*` were taken with an older mock that isn't in the repository, so they lack the new tabs.
-- [ ] **11. API descriptions.** `waf check` reads OpenAPI 3, JSON or YAML: every operation with its examples or made-up values, `--from`, and references inside the file only, loops included. Says which operations it couldn't make a request for. Tested on a few large public descriptions, and on one with the example's mistake. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
+- [x] **11. API descriptions.** `waf check` reads OpenAPI 3, JSON or YAML: every operation with its examples or made-up values, `--from`, and references inside the file only, loops included. Says which operations it couldn't make a request for. Tested on a few large public descriptions, and on one with the example's mistake. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
+  - **Notes (step 11):**
+    - `requests.Read` also takes OpenAPI 3 (JSON or YAML, kind from the content): `tree.go` (both formats into one tree, `$ref`), `sample.go` (a value for a schema), `openapi.go` (operations into requests, through `reader.add`). The CLI got `--from`; the API and the gateway's module didn't change, and the MCP tool's description only points to the CLI.
+    - **Design completed** (Checking requests): how IDs in paths, optional members, limits and variations are made, and why.
+    - Path parameters get a value `exclusions.Fold` sees as an ID, else the exclusion would be for the example only. `{id}.json` needs another ID (`madeID`) than a whole segment: a zero UUID isn't recognised with something after it. If `Fold` changes, `TestDescriptionPathsFold` says so.
+    - **Limit left as it is:** over 1000 operations never fit in one check, so GitHub's API (1307) can't pass (exit 2, or 1 when something's refused). Splitting a file over several checks would fix it; said in the docs.
+    - Without `--from` there's no `Referer`, so the example's mistake is 943120, not 943110; the output says to give it.
+    - A name like `disable_user_authentication` counts as a secret: a made-up `true` in a form is replaced and counted under "Taken out". Harmless, but the number can surprise.
+    - Tried on GitHub, Stripe (JSON and YAML give the same requests), Discord, OpenAI, Twilio, Kubernetes apps and Petstore, reading and a real gateway: `DOCKTRINE_TEST_DESCRIPTIONS=<dir> go test ./internal/requests -run Public -v` reads a directory of them again. They aren't in the repository.
+    - Trap: `go test -fuzz` sits at 0 execs/sec while it minimises; use `-fuzzminimizetime 1x`.
+    - **Step 12:** `lb/test-gateway.sh` has the description with the example's mistake (`TestWAFCheckAgainstDocker`). `lb/smoke-test.sh` wasn't run, as `lb/` didn't change.
 
 ## Finish
 
