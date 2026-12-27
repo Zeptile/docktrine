@@ -630,10 +630,11 @@ nothing reaches the app and no event is kept.
   default, so what the next deploy would run, also before the first one.
   `--deployed` checks what runs now, which is what a route that isn't an app's
   always gets. It judges as `block` even when the route is in `detect` or `off`.
-- **Requests:** a recording (`.har`), or a list (`.json`) like the tests of a
-  [virtual patch](#virtual-patches). `--requests` can be repeated. Only those to
-  the environment's hostnames are checked. For a recording made locally, say
-  what stands for what: `--map localhost:5173=shop.example.com`.
+- **Requests:** a recording (`.har`), a list (`.json`) like the tests of a
+  [virtual patch](#virtual-patches), or an [API description](#an-api-description).
+  `--requests` can be repeated. Only those to the environment's hostnames are
+  checked. For a recording made locally, say what stands for what:
+  `--map localhost:5173=shop.example.com`.
 - **Exit code:** 0 when every request passes, 1 when one is refused, 2 when it
   couldn't tell: the load balancer is away, busy for over a minute or on an
   image from before checks, it ran out of time, or a request couldn't be read.
@@ -656,11 +657,45 @@ isn't an app's. The API is `POST /api/firewall/check`, the MCP tool
 route's `body_limit` applies to the check too: a recording larger than it gets
 a 413.
 
+#### An API description
+
+An app with an OpenAPI 3 file, JSON or YAML, needs no recording:
+
+```sh
+docktrine waf check prod --requests openapi.yaml --from https://shop.example.com
+```
+
+Every operation gets a request with the examples in the file, or made-up values
+of the right type. That finds the methods, content types and names the firewall
+refuses. It doesn't find what trips on what people write: record that.
+
+- **`--from`** is the site that calls the API. Browsers send it as `Origin` and
+  `Referer`, and some rules look at those. Leave it out for an API that only
+  programs call.
+- **More than one request** is made for an operation with several content types,
+  examples or ways to write its body (`oneOf`, `anyOf`; deeper in a body, the
+  first is taken).
+- **IDs in a path** are made up even when the file has an example that doesn't
+  look like one, so that an exclusion covers `/classes/` and not just
+  `/classes/yoga`. The example is checked too.
+- **Where:** the first of the file's `servers` that is one of the environment's
+  hostnames. One without a host is at the first hostname. For another, such as
+  `http://localhost:3000`, use `--map localhost:3000=api.example.com`.
+- **References** are followed inside the file only. An operation that needs
+  another file, or whose schema can't end, is listed as not checked, and the
+  exit code is 2: bundle the files into one first.
+- **Large ones:** an API with over 1000 operations doesn't fit in one check, so
+  it never passes whole. A body with over 500 values is made without some of
+  its optional ones, and the check says so.
+
+Swagger 2 isn't read: convert it to OpenAPI 3 first.
+
 #### In CI
 
-Keep the requests in the repository, and check them before each deploy.
-`--save` writes a recording as a list, without the secrets. Look through it
-before you commit it: names can't tell every secret.
+Keep the requests in the repository, and check them before each deploy. An API
+description that's there already can be given as it is. `--save` writes a
+recording as a list, without the secrets. Look through it before you commit it:
+names can't tell every secret.
 
 ```sh
 docktrine waf check prod --requests checkout.har --save tests/firewall.json

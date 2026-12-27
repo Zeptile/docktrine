@@ -1,6 +1,7 @@
 // Package requests reads the requests docktrine waf check gives to a
-// gateway, from a browser's recording (HAR) or a list, and takes out the
-// secrets in them, on the machine the file is on. Design:
+// gateway, from a browser's recording (HAR), a list or an API description
+// (OpenAPI 3), and takes out the secrets in them, on the machine the file is
+// on. Design:
 // docs/plans/firewall-exceptions.md, "Checking requests".
 package requests
 
@@ -46,6 +47,9 @@ type Options struct {
 	Hosts []string
 	// Where a recording was made, and whose requests those are
 	Map []Mapping
+	// The site that calls an API description's operations, as ParseOrigin
+	// gives it, or empty
+	From string
 }
 
 // Mapping takes a host of a recording, with its port, for one of Hosts.
@@ -77,8 +81,9 @@ func validHost(s string) bool {
 
 // What a file is.
 const (
-	KindRecording = "recording"
-	KindList      = "list"
+	KindRecording   = "recording"
+	KindList        = "list"
+	KindDescription = "description"
 )
 
 // Result is what was read, and all that was left out or changed.
@@ -98,6 +103,9 @@ type Result struct {
 	Unread []Unread
 	// Values replaced by a placeholder, and Cookie headers dropped
 	Secrets, Cookies int
+	// Of a description: requests without some of their optional values,
+	// which were too many for one
+	Partial int
 }
 
 // Unread is a request that can't be checked, and why.
@@ -124,11 +132,12 @@ const (
 
 var (
 	// ErrUnknown is a file that's none of the kinds.
-	ErrUnknown = errors.New("neither a recording (HAR) nor a list of requests")
+	ErrUnknown = errors.New("neither a recording (HAR), a list of requests nor an API description (OpenAPI 3)")
 	errTooBig  = fmt.Errorf("over %d MB", maxFile>>20)
 )
 
-// Read reads a recording or a list; its content says which it is.
+// Read reads a recording, a list or an API description; its content says
+// which it is.
 func Read(r io.Reader, o Options) (*Result, error) { return readUpTo(maxFile, r, o) }
 
 func readUpTo(limit int64, r io.Reader, o Options) (*Result, error) {
@@ -140,7 +149,19 @@ func readUpTo(limit int64, r io.Reader, o Options) (*Result, error) {
 	if bom, _ := in.Peek(3); bytes.Equal(bom, []byte("\xef\xbb\xbf")) {
 		in.Discard(3)
 	}
-	if err := rd.read(json.NewDecoder(in)); err != nil {
+	start, _ := in.Peek(512)
+	if start = bytes.TrimLeft(start, " \t\r\n"); len(start) > 0 && start[0] != '{' && start[0] != '[' {
+		if err := rd.readYAML(in); err != nil {
+			return nil, err
+		}
+		return rd.out, nil
+	}
+	rd.kept = &kept{}
+	err = rd.read(json.NewDecoder(io.TeeReader(in, rd.kept)))
+	if errors.Is(err, errDescription) {
+		err = rd.readJSON(in)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return rd.out, nil
@@ -168,10 +189,13 @@ type reader struct {
 	out  *Result
 	seen map[string]bool
 	size int
+	// The start of a JSON file, until it's known what it is
+	kept *kept
+	from string
 }
 
 func newReader(o Options) (*reader, error) {
-	rd := &reader{hosts: map[string]bool{}, maps: map[string]string{}, seen: map[string]bool{},
+	rd := &reader{hosts: map[string]bool{}, maps: map[string]string{}, seen: map[string]bool{}, from: o.From,
 		out: &Result{Elsewhere: map[string]int{}}}
 	for _, h := range o.Hosts {
 		h = strings.ToLower(h)
@@ -215,6 +239,7 @@ func (rd *reader) read(dec *json.Decoder) error {
 	case err != nil:
 		return ErrUnknown
 	case tok == json.Delim('['):
+		rd.kept.drop()
 		return rd.readList(dec)
 	case tok != json.Delim('{'):
 		return ErrUnknown
@@ -225,9 +250,13 @@ func (rd *reader) read(dec *json.Decoder) error {
 			return err
 		}
 		switch key {
+		case "openapi", "swagger":
+			return errDescription
 		case "log":
+			rd.kept.drop()
 			return rd.readLog(dec)
 		case "requests":
+			rd.kept.drop()
 			if err := open(dec, '['); err != nil {
 				return ErrUnknown
 			}

@@ -33,7 +33,7 @@ const checkShown = 20
 var wafCheckFlags struct {
 	requests, maps  []string
 	deployed, write bool
-	save            string
+	save, from      string
 }
 
 func wafCheckCmd() *cobra.Command {
@@ -59,8 +59,14 @@ the rules and patches that really run, and says which it would refuse in block
 mode. Nothing is applied and nothing reaches the app.
 
 --requests takes a browser's recording (HAR: the network tab, saved, or
-Playwright's recordHar) or a list of requests (JSON). Secrets are taken out
-before anything leaves this machine, as far as their names and shapes tell.
+Playwright's recordHar), a list of requests (JSON) or an API description
+(OpenAPI 3, JSON or YAML). Secrets are taken out before anything leaves this
+machine, as far as their names and shapes tell.
+
+Of an API description, every operation is checked with its examples or made-up
+values: that finds methods, content types and names the firewall refuses, not
+what people write. --from is the site that calls the API, as some rules look at
+that. References to other files aren't followed.
 
 The settings are the local docktrine.yaml's, on the load balancer's default:
 what the next deploy would run. --deployed checks what runs now, as it always
@@ -73,13 +79,15 @@ be read.
   docktrine waf check prod --requests checkout.har
   docktrine waf check prod --requests checkout.har --write
   docktrine waf check prod --requests local.har --map localhost:5173=shop.example.com
+  docktrine waf check prod --requests openapi.yaml --from https://shop.example.com
   docktrine waf check prod --requests checkout.har --save tests/firewall.json`}
 	cmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return cantTell(err) })
 	f := cmd.Flags()
 	f.String("app", "", "App name (default: from "+manifest.FileName+")")
 	f.String("branch", "", "Branch of a preview environment (default: current git branch)")
-	f.StringArrayVar(&wafCheckFlags.requests, "requests", nil, "A recording (.har) or a list (.json) of requests; repeatable")
-	f.StringArrayVar(&wafCheckFlags.maps, "map", nil, "Where a recording was made, and the hostname it stands for: localhost:5173=shop.example.com; repeatable")
+	f.StringArrayVar(&wafCheckFlags.requests, "requests", nil, "A recording (.har), a list of requests (.json) or an API description (OpenAPI 3); repeatable")
+	f.StringArrayVar(&wafCheckFlags.maps, "map", nil, "Where a recording was made or a description's server is, and the hostname it stands for: localhost:5173=shop.example.com; repeatable")
+	f.StringVar(&wafCheckFlags.from, "from", "", "The site that calls an API description's operations: https://shop.example.com")
 	f.BoolVar(&wafCheckFlags.deployed, "deployed", false, "Check the settings that run now, not the local "+manifest.FileName+"'s")
 	f.StringVar(&wafCheckFlags.save, "save", "", "Write the requests, without their secrets, to a new file to keep and check again")
 	f.BoolVar(&wafCheckFlags.write, "write", false, "Add the exclusions the refused requests need to "+manifest.FileName)
@@ -140,8 +148,11 @@ type checkFiles struct {
 	Secrets   int            `json:"secrets_replaced"`
 	Cookies   int            `json:"cookies_dropped"`
 	// Requests whose body the browser didn't save as it was
-	Inexact  int `json:"inexact"`
-	requests []requests.Request
+	Inexact int `json:"inexact"`
+	// Of an API description: requests without some of their optional values
+	Partial      int `json:"partial"`
+	requests     []requests.Request
+	descriptions int
 }
 
 type unreadOne struct {
@@ -173,6 +184,10 @@ func readCheckFiles(files []string, o requests.Options) (*checkFiles, error) {
 		in.Static += r.Static
 		in.Secrets += r.Secrets
 		in.Cookies += r.Cookies
+		in.Partial += r.Partial
+		if r.Kind == requests.KindDescription {
+			in.descriptions++
+		}
 		// Read bounds a file; a check is all of them
 		for _, q := range r.Requests {
 			b, err := json.Marshal(q)
@@ -188,6 +203,9 @@ func readCheckFiles(files []string, o requests.Options) (*checkFiles, error) {
 		}
 	}
 	in.Kept = len(in.requests)
+	if o.From != "" && in.descriptions == 0 {
+		return nil, errors.New("--from is for an API description (OpenAPI 3), and none was given: recordings and lists have their own Referer")
+	}
 	return in, nil
 }
 
@@ -269,9 +287,16 @@ func runWAFCheck(cmd *cobra.Command, args []string) error {
 		}
 		o.Map = append(o.Map, m)
 	}
+	if wafCheckFlags.from != "" {
+		from, err := requests.ParseOrigin(wafCheckFlags.from)
+		if err != nil {
+			return fmt.Errorf("--from: %w", err)
+		}
+		o.From = from
+	}
 	switch {
 	case len(wafCheckFlags.requests) == 0:
-		return errors.New("--requests: give a recording (.har) or a list (.json) of requests")
+		return errors.New("--requests: give a recording (.har), a list of requests (.json) or an API description (OpenAPI 3)")
 	case wafCheckFlags.write && wafJSON:
 		return errors.New("--write and --json don't go together")
 	}
@@ -453,6 +478,16 @@ func printCheckFiles(in *checkFiles) {
 	}
 	if in.Inexact > 0 {
 		lines = append(lines, plural(in.Inexact, "request")+" had a body the browser didn't save as it was: the real one may get another answer.")
+	}
+	if in.Partial > 0 {
+		lines = append(lines, plural(in.Partial, "request")+" made without some optional values: there are too many for one.")
+	}
+	if in.descriptions > 0 && in.Kept > 0 {
+		line := "Values of an API description are examples or made up: what people write in them isn't checked."
+		if wafCheckFlags.from == "" {
+			line += "\nIf a site on another domain calls it, say which: --from https://shop.example.com. Some rules look at that."
+		}
+		lines = append(lines, line)
 	}
 	if len(lines) > 0 {
 		fmt.Println("\n" + strings.Join(lines, "\n"))

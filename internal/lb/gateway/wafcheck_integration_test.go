@@ -115,5 +115,24 @@ func TestWAFCheckAgainstDocker(t *testing.T) {
 	if after, _ := db.ListWAFEvents(database.WAFEventFilter{}, 0, 100); len(after) != len(before) {
 		t.Errorf("a check left events: %d, then %d", len(before), len(after))
 	}
+
+	// An API description with the example's mistake. Without the site that
+	// calls it, another rule sees it
+	const described = `{"openapi": "3.1.0", "paths": {
+		"/api/bookings": {"post": {"requestBody": {"content": {"application/json": {"schema": {"properties": {"sessionId": {}, "seat": {"type": "integer"}}}}}}}},
+		"/api/classes/{id}": {"get": {}}, "/api/profile": {"put": {}}}}`
+	for from, rule := range map[string]int{"https://shop.example.com": 943110, "": 943120} {
+		res, err := requests.Read(strings.NewReader(described), requests.Options{Hosts: r.Hostnames, From: from})
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := m.CheckFirewall(ctx, *r, res.Requests)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b := a.Results[0]; b.Passed || len(b.Events) == 0 || b.Events[0].RuleID != rule || !a.Results[1].Passed || !a.Results[2].Passed {
+			t.Errorf("described, from %q: %+v", from, a.Results)
+		}
+	}
 	t.Logf("checked in %d ms with patch set %s", a.Millis, a.PatchSet)
 }

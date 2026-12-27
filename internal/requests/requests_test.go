@@ -524,7 +524,7 @@ func TestLists(t *testing.T) {
 }
 
 func TestNeitherKind(t *testing.T) {
-	for _, file := range []string{"", "openapi: 3.1.0\npaths: {}\n", `"x"`, "3", "{}", `{"openapi":"3.1.0","paths":{}}`, `{"log":[]}`, `{"log":{"version":"1.2"}}`, `{"requests":{}}`, "PK\x03\x04"} {
+	for _, file := range []string{"", `"x"`, "3", "{}", `{"log":[]}`, `{"log":{"version":"1.2"}}`, `{"requests":{}}`, "PK\x03\x04"} {
 		if _, err := Read(strings.NewReader(file), shop); !errors.Is(err, ErrUnknown) {
 			t.Errorf("%q: %v", file, err)
 		}

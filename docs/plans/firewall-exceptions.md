@@ -284,6 +284,24 @@ docktrine waf check prod --requests tests/firewall.json --requests openapi.yaml
 
 The kind is read from the content, not the name.
 
+Of an API description, what's made is decided by what the firewall can see:
+
+- **An ID in a path is one that's seen as an ID,** whatever the example, since an
+  exclusion found with `/classes/yoga` would only cover yoga. An example that
+  isn't one is sent as well; of a parameter with fixed values, each (ten at most).
+- **Optional members are in,** as names are what it finds. Over 500 values, the
+  deepest are left out and the request is counted as partial: rule 200005
+  refuses bodies with 1000, which no client sends. A schema inside itself is
+  followed once.
+- **Examples, then a made-up body** only when it has a name that no example has.
+- **One request per operation first,** then the variations, so that the limits
+  cut those first. Over 1000 operations never fit in one check (GitHub's own API
+  has 1307): that's a 2, not a pass.
+- **References to other files** aren't opened or fetched: the operation is listed
+  as not checked. So is one whose schema can't end.
+- **Without `--from`** no `Referer` is sent, and the output says what that misses:
+  the example's mistake is then another rule's (943120).
+
 The requests go to the gateway and run through a firewall built for the check
 and thrown away, as [patch tests](../firewall.md#virtual-patches) do: the
 rules, patches and version that will really run. The route's own config isn't
