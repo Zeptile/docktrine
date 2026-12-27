@@ -92,6 +92,18 @@ export function ruleLabel(e: Pick<WAFEvent, "rule_id" | "over_limit">): string {
   return String(e.rule_id);
 }
 
+// What's known about who sent it: how it was answered, what the visitor did
+// before it, and whether it had a session. Rate limits and bans have none.
+export function evidence(e: Pick<WAFEvent, "rule_id" | "status" | "client_ok" | "credentials">): { label: string; value: string }[] {
+  if (e.rule_id === RATE_LIMIT_RULE || e.rule_id === BAN_RULE) return [];
+  const known = <T>(v: T | null | undefined, say: (v: T) => string) => (v === null || v === undefined ? "Not known" : say(v));
+  return [
+    { label: "Answer", value: known(e.status, (s) => (s === 0 ? "None: refused by the firewall" : String(s))) },
+    { label: "Ordinary requests before it", value: known(e.client_ok, (n) => (n >= 1000 ? "1,000 or more in an hour" : n === 0 ? "None in an hour" : `${n} in an hour`)) },
+    { label: "Cookie or sign-in header", value: known(e.credentials, (c) => (c ? "Yes" : "No")) },
+  ];
+}
+
 // API paths to pages: /api/routes/3 → #/routes/3, and an environment's logs
 // with since and until → its Logs tab at that time
 export function pageLink(path: string | undefined): string | undefined {

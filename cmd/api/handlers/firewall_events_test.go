@@ -51,6 +51,9 @@ func TestWAFEventsAPI(t *testing.T) {
 			RequestID: strconv.Itoa(i), Route: strconv.FormatInt(e.route, 10), Client: e.client, RuleID: e.rule,
 			Message: "rule", Blocked: e.blocked})
 	}
+	// The oldest has the evidence; the others are an older gateway's
+	status, ok, yes := 0, 12, true
+	events[0].Status, events[0].ClientOK, events[0].Credentials = &status, &ok, &yes
 	if _, err := db.AddWAFEvents("gateway", database.WAFEventCursor{Started: at, Seq: 4}, events,
 		map[int64]int64{appID: env.ID}); err != nil {
 		t.Fatal(err)
@@ -90,6 +93,16 @@ func TestWAFEventsAPI(t *testing.T) {
 	newest, oldest := all.Events[0], all.Events[3]
 	if newest.RouteName != "nas" || newest.Links.Route != "/api/routes/"+strconv.FormatInt(custom.ID, 10) || newest.Links.Logs != "" {
 		t.Fatalf("custom route's event: %+v", newest)
+	}
+	if oldest.Status == nil || *oldest.Status != 0 || oldest.ClientOK == nil || *oldest.ClientOK != 12 || oldest.Credentials == nil || !*oldest.Credentials {
+		t.Fatalf("evidence: %+v", oldest)
+	}
+	var raw struct{ Events []map[string]any }
+	get("admin", "/firewall/events", 200, &raw)
+	for _, k := range []string{"status", "client_ok", "credentials"} {
+		if v, there := raw.Events[0][k]; !there || v != nil {
+			t.Errorf("unknown %s is %v, want null", k, v)
+		}
 	}
 	logs, _ := url.Parse(oldest.Links.Logs)
 	if oldest.App != "shop" || oldest.Env != "prod" || logs.Path != "/api/apps/shop/prod/logs" ||

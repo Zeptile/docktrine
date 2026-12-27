@@ -10,7 +10,7 @@
   import Segments from "../ui/Segments.svelte";
   import { X, ChevronDown } from "lucide-svelte";
   import ExclusionForm from "./ExclusionForm.svelte";
-  import { ACTIONS, BAN_RULE, RATE_LIMIT_RULE, WINDOWS, apiFilter, pageLink, ruleLabel, settable, type PageFilter } from "./util";
+  import { ACTIONS, BAN_RULE, RATE_LIMIT_RULE, WINDOWS, apiFilter, evidence, pageLink, ruleLabel, settable, type PageFilter } from "./util";
   import Cell from "../ui/Cell.svelte";
   import Empty from "../ui/Empty.svelte";
   import Table from "../ui/Table.svelte";
@@ -262,6 +262,11 @@
               <div class="min-w-0 text-[12px] space-y-1">
                 <p class="text-muted-foreground">{new Date(e.time).toLocaleString()} · request <span class="font-mono">{e.request_id}</span></p>
                 {#if !fixedRoute && pageLink(e.links.route)}<p>Route <a class="text-link hover:underline" href={pageLink(e.links.route)}>{e.route_name ?? routeName(e.route_id)}</a>{#if e.app}<span class="text-muted-foreground"> · {e.app}/{e.env}</span>{/if}</p>{/if}
+                {#if evidence(e).length}
+                  <dl data-testid="event-evidence">
+                    {#each evidence(e) as x (x.label)}<div class="flex flex-wrap gap-x-1.5"><dt class="text-muted-foreground">{x.label}:</dt><dd>{x.value}</dd></div>{/each}
+                  </dl>
+                {/if}
                 <div class="flex flex-wrap gap-1.5 pt-1">
                   {#if e.rule_id && f.rule !== e.rule_id}<Button size="sm" variant="outline" onclick={() => set({ rule: e.rule_id })}>{e.rule_id === RATE_LIMIT_RULE ? "Only rate limits" : e.rule_id === BAN_RULE ? "Only bans" : `Only rule ${e.rule_id}`}</Button>{/if}
                   {#if f.client !== e.client}<Button size="sm" variant="outline" onclick={() => set({ client: e.client })}>Only this client</Button>{/if}
