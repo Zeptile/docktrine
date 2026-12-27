@@ -379,8 +379,8 @@ On the Firewall page, **Suggestions** beside the events; on an environment, a
 copy (an app) or **Allow this rule** filled in (another route), its events, and
 **Not ours**. Checking stays in the CLI, the API and MCP, where the files are.
 
-The [prototype](../../web/prototypes/firewall-suggestions/README.md) is the
-product's UI with these screens put in and a made-up install behind it.
+They're in `web/src/lib/components/firewall`, and can be looked at in every
+situation on a [made-up install](../../web/prototypes/container-security/README.md).
 
 ![The Firewall page's Suggestions](firewall-exceptions/firewall.png)
 ![One opened, and one put away](firewall-exceptions/opened.png)
@@ -398,7 +398,11 @@ product's UI with these screens put in and a made-up install behind it.
   firewall's mode, too.
 - **Judging isn't free**, and the API does one route at a time: the page asks
   once as it opens and after a change, only for routes with something refused
-  in the last 7 days, one after the other. One that fails doesn't hide the rest.
+  in the last 7 days, one after the other. One that fails doesn't hide the rest,
+  and one that was deleted is left out. After putting one away or allowing it,
+  only its route is judged again.
+- **An app launched from the UI** has no `docktrine.yaml`: the API's answer says
+  so (`origin: ui`, from its running deployment), and both pages do.
 - **Unknown:** with an older gateway's requests a warning counts them, and a
   visitor is "not known if they use the app", never "0 used the app".
 - **Nothing to suggest** isn't the same as a firewall that's off, or as a route

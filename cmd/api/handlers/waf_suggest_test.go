@@ -125,6 +125,29 @@ func TestSuggestExclusions(t *testing.T) {
 		t.Errorf("custom: %s", body)
 	}
 
+	// An app launched from the UI has no docktrine.yaml: its running
+	// deployment says so, and the next one from a file doesn't
+	for _, origin := range []string{"", manifest.OriginUI, ""} {
+		if origin != "" || env.CurrentDeploymentID != nil {
+			deployed := *spec
+			deployed.Origin = origin
+			d, err := db.CreateDeployment(env, &deployed, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.SetCurrentDeployment(env.ID, d.ID); err != nil {
+				t.Fatal(err)
+			}
+			env, _ = db.GetEnvironment("shop", "prod")
+		}
+		if out, body := get("deployer", byRoute, 200); out.Origin != origin || strings.Contains(body, `"origin"`) != (origin != "") {
+			t.Errorf("origin %q: %s", origin, body)
+		}
+	}
+	if _, body := get("admin", fmt.Sprintf("route=%d", custom.ID), 200); strings.Contains(body, `"origin"`) {
+		t.Errorf("custom: %s", body)
+	}
+
 	for _, c := range []struct {
 		as, query string
 		want      int
