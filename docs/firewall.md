@@ -314,10 +314,25 @@ path, the rule and its message, what matched (the variable, like
 - `logged`: a rule matched, but not enough to refuse the request (the Core
   Rule Set adds up a score; one low-severity match isn't enough).
 
+Three more fields help tell a customer from a scanner. They're in the
+event's details, `--json`, the API and the MCP tool:
+
+- `status`: how the request was answered, `0` when the firewall refused it.
+- `client_ok`: how many ordinary requests this visitor made on the route in
+  the hour before: ones that matched no rule and got a 2xx or 304. At most
+  1000. The gateway counts in memory, so it starts again when it restarts.
+- `credentials`: whether the request had a cookie or an `Authorization`
+  header. Anyone can send one.
+
+They're `null` when they aren't known: for rate limits and bans, and for
+events from before the gateway had them. An event shows up once its request is
+answered, so one the app takes a minute over is a minute late.
+
 Rule `0` is a body past the limit, with what happened to it (`pass` or
 `refuse`), rule `429` a
 [rate limit](#rate-limits), and rule `403` a visitor who just got
-[banned](#bans). Nothing else of a request (headers, cookies, the body) is kept.
+[banned](#bans). Nothing else of a request (what's in its headers and
+cookies, the body) is kept.
 
 ```sh
 docktrine waf events                             # the newest 50

@@ -99,6 +99,10 @@ func TestWAFEventsAgainstDocker(t *testing.T) {
 		if e.RouteID == nil || *e.RouteID != r.ID || e.Host != "waf.example.com" || e.Action == lb.ActionBlocked {
 			t.Fatalf("event %+v", e)
 		}
+		// Nobody had used the route before; whoami answered it
+		if e.Status == nil || *e.Status != http.StatusOK || e.ClientOK == nil || *e.ClientOK != 0 || e.Credentials == nil || *e.Credentials {
+			t.Fatalf("evidence of %+v", e)
+		}
 	}
 	counts, err := db.CountWAFEvents(database.WAFEventFilter{}, database.WAFByRule, 10)
 	if err != nil || len(counts) == 0 {

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LBRoute, WAFEventCount } from "$lib/api";
-import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, groupExclusions, matches, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, ruleLabel, settable, writeQuery } from "./util.ts";
+import { apiFilter, bytes, describe, effective, evidence, exclusionPath, followsDefault, groupExclusions, matches, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, ruleLabel, settable, writeQuery } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -33,6 +33,18 @@ test("knows which routes follow the default and which can be set", () => {
   assert.ok(settable(route({ source: "system" })));
   assert.ok(!settable(route({ source: "generated" })));
   assert.ok(!settable(route({ kind: "udp" })));
+});
+
+test("evidence: unknown isn't zero, and limits and bans have none", () => {
+  const values = (status: number | null, client_ok: number | null, credentials: boolean | null, rule_id = 942100) =>
+    evidence({ rule_id, status, client_ok, credentials }).map((x) => x.value);
+  assert.deepEqual(values(200, 12, true), ["200", "12 in an hour", "Yes"]);
+  assert.deepEqual(values(0, 0, false), ["None: refused by the firewall", "None in an hour", "No"]);
+  assert.deepEqual(values(404, 1000, false), ["404", "1,000 or more in an hour", "No"]);
+  assert.deepEqual(values(null, null, null), ["Not known", "Not known", "Not known"]);
+  assert.deepEqual(values(200, 0, true, 0).length, 3);
+  assert.deepEqual(values(null, null, null, 429), []);
+  assert.deepEqual(values(null, null, null, 403), []);
 });
 
 test("sizes", () => {

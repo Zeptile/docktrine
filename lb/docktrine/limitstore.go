@@ -105,15 +105,8 @@ func (s *limitStore) take(k limitKey, limit int, per time.Duration) taken {
 	defer sh.mu.Unlock()
 	now := s.now()
 	c := sh.counter(k, now, per)
-
-	switch gone := now - c.start; {
-	case gone >= 2*per:
-		c.start, c.prev, c.cur = now, 0, 0
-	case gone >= per:
-		c.start, c.prev, c.cur = c.start+per, c.cur, 0
-	}
+	before := c.slide(now, per)
 	gone := now - c.start
-	before := int(mulDiv(uint64(c.prev), uint64(per-gone), uint64(per)))
 	if before+int(c.cur) < limit {
 		c.cur++
 		return taken{ok: true}
@@ -140,6 +133,43 @@ func (s *limitStore) take(k limitKey, limit int, per time.Duration) taken {
 	}
 	t.id = c.id
 	return t
+}
+
+// slide moves the windows on to now, and says what the previous one still
+// weighs.
+func (c *counter) slide(now, per time.Duration) int {
+	switch gone := now - c.start; {
+	case gone >= 2*per:
+		c.start, c.prev, c.cur = now, 0, 0
+	case gone >= per:
+		c.start, c.prev, c.cur = c.start+per, c.cur, 0
+	}
+	return int(mulDiv(uint64(c.prev), uint64(per-(now-c.start)), uint64(per)))
+}
+
+// count counts a request for k, up to most.
+func (s *limitStore) count(k limitKey, most int, per time.Duration) {
+	sh := s.shard(k)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	now := s.now()
+	c := sh.counter(k, now, per)
+	if c.slide(now, per)+int(c.cur) < most {
+		c.cur++
+	}
+}
+
+// seen is k's count, without starting one that isn't there.
+func (s *limitStore) seen(k limitKey) int {
+	sh := s.shard(k)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	i, ok := sh.index[k]
+	if !ok {
+		return 0
+	}
+	c := &sh.entries[i]
+	return c.slide(s.now(), c.per) + int(c.cur)
 }
 
 // reset starts a counter again.

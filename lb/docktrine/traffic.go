@@ -1,7 +1,6 @@
 package docktrine
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -146,59 +145,16 @@ func (t *Traffic) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyht
 	c := t.counters
 	c.inFlight.Add(1)
 	defer c.inFlight.Add(-1)
-	rec := &recorder{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}, c: c, r: r, start: time.Now()}
-	// Deferred: reverse_proxy panics to cut a connection
-	status := http.StatusBadGateway
-	defer func() { rec.record(status) }()
-	err := next.ServeHTTP(rec, r)
-	if err == nil {
-		// Nothing written: net/http sends a 200
-		status = http.StatusOK
-		return nil
-	}
-	// Caddy answers with the error's status after we return
-	status = http.StatusInternalServerError
-	var he caddyhttp.HandlerError
-	if errors.As(err, &he) && he.StatusCode != 0 {
-		status = he.StatusCode
-	}
-	return err
-}
-
-// recorder notes when a response starts and with which status.
-type recorder struct {
-	*caddyhttp.ResponseWriterWrapper
-	c     *counters
-	r     *http.Request
-	start time.Time
-	done  bool
-}
-
-func (rec *recorder) record(status int) {
-	if rec.done {
-		return
-	}
-	rec.done = true
-	backend := ""
-	if repl, ok := rec.r.Context().Value(caddy.ReplacerCtxKey).(*caddy.Replacer); ok {
-		if v, ok := repl.Get("http.reverse_proxy.upstream.hostport"); ok {
-			backend, _ = v.(string)
+	start := time.Now()
+	return serveNoting(w, r, next, func(status int) {
+		backend := ""
+		if repl, ok := r.Context().Value(caddy.ReplacerCtxKey).(*caddy.Replacer); ok {
+			if v, ok := repl.Get("http.reverse_proxy.upstream.hostport"); ok {
+				backend, _ = v.(string)
+			}
 		}
-	}
-	rec.c.count(status, time.Since(rec.start), backend)
-}
-
-func (rec *recorder) WriteHeader(status int) {
-	// 103 Early Hints and the like come before the response; 101 is one
-	if status >= 200 || status == http.StatusSwitchingProtocols {
-		rec.record(status)
-	}
-	rec.ResponseWriterWrapper.WriteHeader(status)
-}
-
-func (rec *recorder) Write(p []byte) (int, error) {
-	rec.record(http.StatusOK)
-	return rec.ResponseWriterWrapper.Write(p)
+		c.count(status, time.Since(start), backend)
+	})
 }
 
 // TrafficStatus is a route's counters as GET /docktrine/state reports them.

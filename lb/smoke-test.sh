@@ -13,7 +13,8 @@
 #     filesystem and no new privileges, all read from inside
 #   - HTTP, HTTPS, HTTP/3 and layer-4 (TCP and UDP) routes are loaded and
 #     served, on ports 80 and 443
-#   - the firewall blocks an attack and lets an upload through
+#   - the firewall blocks an attack and lets an upload through, and the
+#     attack's event says so
 #   - a rate limit refuses with 429, and its counters survive a reload
 #   - refusals ban a public address, not a private one; a ban lifts, and is
 #     enforced again once it's given back after a restart
@@ -254,6 +255,8 @@ check_routes() {
 		-F 'file=@/etc/hosts;filename=hosts.txt' http://$p-lb:80/ \
 		--next -s -o /dev/null -w '%{http_code} ' -H 'Host: firewall.test' "http://$p-lb:80/?id=1%27%20OR%20%271%27=%271%27%20UNION%20SELECT%20password%20FROM%20users--")
 	[ "$out" = "200 403 " ] || fail "firewall ($1): an upload and an attack got '$out'"
+	out=$(admin http://lb/docktrine/waf/events)
+	[[ "$out" =~ \"status\":0,\"client_ok\":[1-9][0-9]*,\"credentials\":false ]] || fail "firewall ($1): no evidence in $out"
 	pass "firewall lets an upload through and blocks an attack ($1)"
 }
 check_routes "after load"
