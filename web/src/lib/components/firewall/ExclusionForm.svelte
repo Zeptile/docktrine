@@ -1,6 +1,6 @@
 <script lang="ts">
   // Turns a firewall rule off on a route, everywhere or under a path
-  // prefix (from an event: its rule and path), or back on. Like any route
+  // prefix (from an event or a suggestion: its rule and path), or back on. Like any route
   // change it's checked first (dry run), then applied.
   import { api, ApiError, type FirewallExclusion, type LBRoute, type RoutePlan, type WAFEvent } from "$lib/api";
   import { toast } from "$lib/toast";
@@ -10,11 +10,13 @@
   import { LoaderCircle } from "lucide-svelte";
   import { exclusionPath } from "./util";
 
-  let { open, route, event, remove, onclose, onsaved }: {
+  let { open, route, event, suggested, remove, onclose, onsaved }: {
     open: boolean;
     route: LBRoute;
     // Adding: the event it comes from
     event?: WAFEvent;
+    // Or the suggestion, without a path if it's about the whole route
+    suggested?: { rule: number; message: string; path: string };
     // Removing: the exclusion
     remove?: FirewallExclusion;
     onclose: () => void;
@@ -29,14 +31,14 @@
 
   $effect(() => {
     if (open) {
-      path = event ? exclusionPath(event.path) : "";
-      where = "path";
+      path = suggested ? suggested.path : event ? exclusionPath(event.path) : "";
+      where = suggested && !suggested.path ? "route" : "path";
       plan = null;
       error = null;
     }
   });
 
-  let rule = $derived(remove?.rule ?? event?.rule_id ?? 0);
+  let rule = $derived(remove?.rule ?? suggested?.rule ?? event?.rule_id ?? 0);
   let exclusion = $derived<FirewallExclusion>(remove ?? (where === "path" ? { rule, path: path.trim() } : { rule }));
   let problem = $derived(!remove && where === "path" && !/^\/[^\s"'\\]*$/.test(path.trim()) ? "The path starts with / and has no spaces or quotes" : "");
 
@@ -72,6 +74,7 @@
         {#if event.variable}<p class="font-mono text-[12px] text-muted-foreground break-all">{event.variable}{event.value ? `: ${event.value}` : ""}</p>{/if}
       </div>
     {/if}
+    {#if suggested}<p class="text-sm">{suggested.message}</p>{/if}
     {#if remove}
       <p class="text-sm">The rule inspects this route's requests {scope} again, and may block them in block mode.</p>
     {:else}
@@ -84,7 +87,7 @@
           </label>
           <div class="pl-6">
             <input class="input font-mono mt-1" bind:value={path} aria-label="Path prefix" spellcheck="false" onfocus={() => (where = "path")} />
-            <p class="text-[13px] text-muted-foreground mt-1">Requests whose path starts with this. Shorten it to cover the requests like this one.</p>
+            <p class="text-[13px] text-muted-foreground mt-1">Requests whose path starts with this. {suggested ? "It covers the requests the suggestion is about: a shorter one turns the rule off for more." : "Shorten it to cover the requests like this one."}</p>
           </div>
         </div>
         <label class="flex items-start gap-2 text-sm cursor-pointer">

@@ -1,23 +1,22 @@
 <script lang="ts">
   // One suggestion: what speaks for it and against, what it covers, and how
   // to add it
+  import type { FirewallSuggestion, RouteSuggestions } from "$lib/api";
   import { timeAgo } from "$lib/format";
-  import Button from "$lib/components/ui/Button.svelte";
-  import Checks from "$lib/components/ui/Checks.svelte";
-  import Drawer from "$lib/components/ui/Drawer.svelte";
-  import Fact from "$lib/components/ui/Fact.svelte";
-  import Facts from "$lib/components/ui/Facts.svelte";
-  import Lines from "$lib/components/ui/Lines.svelte";
-  import Section from "$lib/components/ui/Section.svelte";
-  import State from "$lib/components/ui/State.svelte";
-  import { plural, section, sentence, snippet, type RouteSuggestions, type Suggestion } from "./suggestions";
+  import Button from "../ui/Button.svelte";
+  import Checks from "../ui/Checks.svelte";
+  import Drawer from "../ui/Drawer.svelte";
+  import Fact from "../ui/Fact.svelte";
+  import Facts from "../ui/Facts.svelte";
+  import Lines from "../ui/Lines.svelte";
+  import Section from "../ui/Section.svelte";
+  import State from "../ui/State.svelte";
+  import { noFile, plural, section, sentence, snippet } from "./suggestions";
 
-  let { open, suggestion: s, view, file, mayPutAway, mayAllow, onclose, onaway, onallow }: {
+  let { open, suggestion: s, view, mayPutAway, mayAllow, onclose, onaway, onallow }: {
     open: boolean;
-    suggestion: Suggestion;
+    suggestion: FirewallSuggestion;
     view: RouteSuggestions;
-    // Whether the app has a docktrine.yaml
-    file: boolean;
     mayPutAway: boolean;
     // A route that isn't an app's, and one may change it
     mayAllow: boolean;
@@ -73,7 +72,7 @@
           {#each covers as c (c)}<p class="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{c}.</p>{/each}
           {#if view.app}
             <Lines text={snippet([s])} label="Add under {section(view.env ?? '')} in {view.app}'s docktrine.yaml, then deploy" />
-            {#if !file}<p class="text-[13px] text-muted-foreground">The app was launched here and has no docktrine.yaml yet: it needs one for this.</p>{/if}
+            {#if noFile(view)}<p class="text-[13px] text-muted-foreground">The app was launched here and has no docktrine.yaml yet: it needs one for this.</p>{/if}
           {:else if !mayAllow}
             <p class="text-[13px] text-muted-foreground">Changing this route takes the <code>routes.manage</code> permission.</p>
           {/if}

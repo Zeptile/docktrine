@@ -23,6 +23,9 @@ type WAFSuggestions struct {
 	// An app's route: its exclusions go in docktrine.yaml, not on the route
 	App string `json:"app,omitempty"`
 	Env string `json:"env,omitempty"`
+	// ui for an app launched from the web UI: it has no docktrine.yaml yet,
+	// and needs one for its exclusions
+	Origin string `json:"origin,omitempty" enums:"ui"`
 	// The mode the route runs in now
 	Mode  string    `json:"mode" enums:"off,detect,block"`
 	Since time.Time `json:"since"`
@@ -49,7 +52,7 @@ type WAFSuggestions struct {
 
 // SuggestExclusions godoc
 // @Summary The firewall exclusions a route may need
-// @Description Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.
+// @Description Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), which one launched from the web UI (origin ui) doesn't have yet, a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.
 // @Tags firewall
 // @Produce json
 // @Param route query int false "Route ID"
@@ -97,8 +100,12 @@ func (h *Handler) SuggestExclusions(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	origin, err := h.appOrigin(route)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	list := found.Shown
-	out := WAFSuggestions{RouteID: route.ID, RouteName: route.Name, App: route.App, Env: route.Env, Mode: fw.Mode,
+	out := WAFSuggestions{RouteID: route.ID, RouteName: route.Name, App: route.App, Env: route.Env, Origin: origin, Mode: fw.Mode,
 		Since: f.Since, Events: len(found.Events), Cut: found.Cut, Unknown: suggest.Unknown(found.Events),
 		Exclusions: append([]lb.FirewallExclusion{}, fw.Exclusions...), Suggestions: []suggest.Suggestion{}, PutAway: found.PutAway}
 	for _, x := range list {
@@ -120,4 +127,21 @@ func (h *Handler) SuggestExclusions(c *fiber.Ctx) error {
 	}
 	out.Suggestions = append(out.Suggestions, list[:shown]...)
 	return c.JSON(out)
+}
+
+// appOrigin is where the app of a route was deployed from, as its running
+// deployment has it: manifest.OriginUI, or empty with a docktrine.yaml.
+func (h *Handler) appOrigin(route *RouteView) (string, error) {
+	if route.App == "" {
+		return "", nil
+	}
+	env, err := h.db.GetEnvironment(route.App, route.Env)
+	if err != nil || env == nil || env.CurrentDeploymentID == nil {
+		return "", err
+	}
+	d, err := h.db.GetDeployment(*env.CurrentDeploymentID)
+	if err != nil || d == nil || d.Spec == nil {
+		return "", err
+	}
+	return d.Spec.Origin, nil
 }

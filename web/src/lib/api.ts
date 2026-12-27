@@ -797,6 +797,64 @@ export interface WAFEventFilter {
   until?: string;
 }
 
+// An exclusion a route may need, from what its firewall refused
+export interface FirewallSuggestion {
+  rule: number;
+  message: string;
+  // Empty: all over the route
+  path: string;
+  answer: "likely" | "unclear" | "left_alone";
+  exclusion: FirewallExclusion | null;
+  for: string[];
+  against: string[];
+  requests: number;
+  visitors: number;
+  customers: number;
+  sessions: number;
+  // Requests nobody knows this of: an older gateway sent no evidence
+  unknown: number;
+  methods: string[];
+  variables: string[];
+  paths: string[];
+  path_count: number;
+  also: string[];
+  also_count: number;
+  joined: boolean;
+  first: string;
+  last: string;
+}
+
+// One somebody said isn't the app's
+export interface PutAwaySuggestion {
+  rule: number;
+  path: string;
+  reason: string;
+  put_away_by: string;
+  put_away_at: string;
+}
+
+export interface RouteSuggestions {
+  route_id: number;
+  route_name: string;
+  app?: string;
+  env?: string;
+  // "ui": launched from the web UI, so it has no docktrine.yaml yet
+  origin?: string;
+  mode: FirewallMode;
+  since: string;
+  events: number;
+  // There were more, older ones
+  cut: boolean;
+  unknown: number;
+  over_limit: number;
+  exclusions: FirewallExclusion[];
+  likely: number;
+  unclear: number;
+  left_alone: number;
+  suggestions: FirewallSuggestion[];
+  put_away: PutAwaySuggestion[];
+}
+
 export type WAFGroupBy = "rule" | "route" | "client";
 export interface WAFEventCount {
   key: string;
@@ -2897,6 +2955,12 @@ export const api = {
       request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
+    // Judges the route's events of the last 7 days, which can take seconds
+    suggestions: (route: number): Promise<RouteSuggestions> => request(`/firewall/suggestions?route=${route}`),
+    putAway: (route: number, s: Pick<FirewallSuggestion, "rule" | "path">, reason: string): Promise<PutAwaySuggestion> =>
+      request(`/routes/${route}/firewall/put-away`, json("POST", { rule: s.rule, path: s.path, reason })),
+    undoPutAway: (route: number, p: Pick<PutAwaySuggestion, "rule" | "path">): Promise<void> =>
+      request(`/routes/${route}/firewall/put-away?${new URLSearchParams({ rule: String(p.rule), path: p.path })}`, json("DELETE")),
     bans: (q = "", limit = 200): Promise<BanList> => request(`/firewall/bans?${new URLSearchParams({ ...(q ? { q } : {}), limit: String(limit) })}`),
     addBan: (address: string, length: string, reason: string): Promise<Ban> => request("/firewall/bans", json("POST", { address, for: length, reason })),
     // Every one without an address

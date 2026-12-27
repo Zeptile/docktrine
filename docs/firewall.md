@@ -495,6 +495,26 @@ there; they apply on the next deploy. It also says which exclusions are
 deployed but missing in your file, since that deploy would take them away. For
 a route that isn't an app's, it prints the `docktrine waf exclude` lines.
 
+In the web UI, they're on the Firewall page under **Suggestions**, for every
+route you can see, and on an environment's **Firewall** tab. The number on the
+tab is how many are likely.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-suggestions-dark.png">
+  <img src="assets/screenshots/firewall-suggestions-light.png" alt="The Firewall page's Suggestions: rules that are likely the apps' own requests, unclear ones, and one put away as not ours, each with its path, route, requests and visitors">
+</picture>
+
+Open one for its reasons, what it matched and its events. For an app, copy the
+lines into its `docktrine.yaml`, then deploy; the environment's tab has those of
+all likely ones together. An app launched from the web UI has no
+`docktrine.yaml`, and needs [one](manifest.md) for this. For another route,
+**Allow this rule** opens filled in: check it, then apply.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-suggestion-dark.png">
+  <img src="assets/screenshots/firewall-suggestion-light.png" alt="A likely suggestion opened: 15 requests of 4 visitors who used the app before, why it's likely, what it matched, and the lines for docktrine.yaml">
+</picture>
+
 #### Not ours
 
 When a suggestion isn't your app's, put it away. That hides it for everyone,
@@ -505,6 +525,9 @@ docktrine waf put-away prod 911100:/api/import --reason "a scanner"
 docktrine waf suggest prod --all                    # lists what was put away, too
 docktrine waf put-away prod 911100:/api/import --undo
 ```
+
+In the web UI it's **Not ours…** in an open suggestion. What was put away is
+listed under the others, with **Undo**.
 
 The firewall doesn't change: it keeps refusing those requests. The suggestion
 comes back by itself only if it covers a new path; another ID in the same path
@@ -517,7 +540,8 @@ In `block`, a likely suggestion means visitors are being refused now, so it
 opens a `waf-suggestion` [alert](alerts.md), one per route, with the rules and
 paths and never what matched. It resolves when nothing likely is left: the
 exclusion is deployed, the suggestion is put away, or its events are over 7
-days old. Whoever sees the route's events sees it.
+days old. Whoever sees the route's events sees it. On the dashboard, it links
+to the route's suggestions.
 
 - It's looked for every 10 minutes, and within a minute after a deploy or
   putting one away.

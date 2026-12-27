@@ -193,10 +193,20 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - **Open:** an app launched from the UI has no `docktrine.yaml`. The environment's tab knows (`spec.origin`) and says so; on the Firewall page the API's answer doesn't tell.
     - **Open:** opening the Firewall page judges every route with refusals, at worst seconds (step 8's cost). If that's too much on a small server, load it only on the tab and leave the count out.
     - The mock's reasons are copied from `internal/suggest`; it isn't tested against the API.
-- [ ] **10. Suggestions in the UI.** Builds step 9 with shared components and no new look: names, spacing, empty and error states, phones. Docs screenshots. <!-- step: parallel -->
+- [x] **10. Suggestions in the UI.** Builds step 9 with shared components and no new look: names, spacing, empty and error states, phones. Docs screenshots. <!-- step: parallel -->
   - **Decided by the user after step 9's prototype:**
     - The Suggestions tab's count shows as soon as the Firewall page opens, as in the prototype; the cost of judging the routes on each visit is accepted.
     - An app launched from the UI has no `docktrine.yaml`: add that to the suggestions API's answer (with its tests and `./swagger-gen.sh`), and say so on the Firewall page as the environment's tab does.
+  - **Notes (step 10):**
+    - The screens are in `web/src/lib/components/firewall` (`Suggestions`, `SuggestionDrawer`, `PutAwayForm`, `EnvFirewall`, `suggestions.ts` with tests); the calls and types in `api.ts`. No new look: they match step 9's prototype, which is gone.
+    - Its mock and checks moved to `web/prototypes/container-security` (`firewall.ts`, `check-firewall.mjs`; views `firewall-empty`, `firewall-old`, ...), as `shots.mjs` there takes the docs' pictures.
+    - API: `origin: "ui"` in `GET /firewall/suggestions` for an app launched from the UI (from its running deployment); left out otherwise. Both pages say it needs a `docktrine.yaml`. The CLI's `waf suggest` text and the MCP description don't mention it yet; `--json` and MCP pass the field on.
+    - The dashboard's `waf-suggestion` item links to `#/firewall/suggestions?route=<id>`.
+    - Decisions: after putting away, undoing or allowing one from the Suggestions tab, only that route is judged again; a changed mode or an exclusion from an event judges all. Routes deleted since (404) are left out, not shown as failed. An environment is judged again after a deploy.
+    - Trap: `./swagger-gen.sh` leaves git-ignored `docs/swagger.yaml` and `.json`; with them there, `TestWriteEveryManifest` (`internal/exclusions`) fails. Remove them after generating.
+    - Trap: `web/src/lib/api.ts` can't be imported by a value in `npm test` (parameter properties), so `suggestions.ts` gets `api.firewall` passed in.
+    - Checked on the real API with a seeded database, no Docker and no gateway; not yet with events a real gateway sent (step 12's rehearsal).
+    - Left: `docs/assets/screenshots/firewall-*`, `firewall-events-*`, `firewall-bans-*`, `environment-*` and `vulnerabilities-*` were taken with an older mock that isn't in the repository, so they lack the new tabs.
 - [ ] **11. API descriptions.** `waf check` reads OpenAPI 3, JSON or YAML: every operation with its examples or made-up values, `--from`, and references inside the file only, loops included. Says which operations it couldn't make a request for. Tested on a few large public descriptions, and on one with the example's mistake. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
 
 ## Finish

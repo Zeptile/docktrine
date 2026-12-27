@@ -2,28 +2,28 @@
   // What the firewall refused, or would have, that looks like an app's own
   // requests: of every route on the Firewall page, of one on an
   // environment's Firewall tab. The open one is in the address.
-  import { ApiError, type LBRoute } from "$lib/api";
+  import { api, ApiError, type FirewallSuggestion, type LBRoute, type PutAwaySuggestion, type RouteSuggestions } from "$lib/api";
   import { can, canEverywhere } from "$lib/session";
-  import { count } from "$lib/components/routes/util";
   import { timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
-  import ExclusionForm from "$lib/components/firewall/ExclusionForm.svelte";
-  import { settable } from "$lib/components/firewall/util";
-  import Alert from "$lib/components/ui/Alert.svelte";
-  import Button from "$lib/components/ui/Button.svelte";
-  import Cell from "$lib/components/ui/Cell.svelte";
-  import Empty from "$lib/components/ui/Empty.svelte";
-  import Lines from "$lib/components/ui/Lines.svelte";
-  import Loading from "$lib/components/ui/Loading.svelte";
-  import Section from "$lib/components/ui/Section.svelte";
-  import Table from "$lib/components/ui/Table.svelte";
-  import type { Column } from "$lib/components/ui/table";
+  import Alert from "../ui/Alert.svelte";
+  import Button from "../ui/Button.svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Lines from "../ui/Lines.svelte";
+  import Loading from "../ui/Loading.svelte";
+  import Section from "../ui/Section.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
+  import { count } from "../routes/util";
   import { ShieldCheck, X } from "lucide-svelte";
+  import ExclusionForm from "./ExclusionForm.svelte";
   import PutAwayForm from "./PutAwayForm.svelte";
   import SuggestionDrawer from "./SuggestionDrawer.svelte";
-  import { itemOf, plural, section, snippet, undoPutAway, type Loaded, type PutAway, type RouteSuggestions, type Suggestion } from "./suggestions";
+  import { itemOf, noFile, plural, section, snippet, type Loaded } from "./suggestions";
+  import { settable } from "./util";
 
-  let { loaded, routes = [], base, query = "", one = false, file = true, off = false, onchange }: {
+  let { loaded, routes = [], base, query = "", one = false, off = false, onchange }: {
     // Null while it loads
     loaded: Loaded | null;
     routes?: LBRoute[];
@@ -32,14 +32,13 @@
     query?: string;
     // An environment's own
     one?: boolean;
-    // Whether the app has a docktrine.yaml, or was launched from the UI
-    file?: boolean;
     // Nothing is inspected
     off?: boolean;
-    onchange: () => void;
+    // A route's were put away, allowed or are suggested again
+    onchange: (v: RouteSuggestions) => void;
   } = $props();
 
-  type Row = Suggestion & { view: RouteSuggestions; key: string };
+  type Row = FirewallSuggestion & { view: RouteSuggestions; key: string };
   let q = $derived(new URLSearchParams(query));
   let only = $derived(Number(q.get("route")) || undefined);
   let item = $derived(q.get("item"));
@@ -65,18 +64,18 @@
   let step = $state<"" | "away" | "allow">("");
   $effect(() => { void item; step = ""; });
   const close = () => (location.hash = address());
-  const done = () => { close(); onchange(); };
+  const done = () => { const v = open?.view; close(); if (v) onchange(v); };
 
   let manage = $derived($canEverywhere("routes.manage"));
   const mayPutAway = (v: RouteSuggestions) => manage || (!!v.app && $can("apps.deploy", { app: v.app, env: v.env }));
 
   let undoing = $state("");
-  async function undo(p: PutAway & { view: RouteSuggestions; key: string }) {
+  async function undo(p: PutAwaySuggestion & { view: RouteSuggestions; key: string }) {
     undoing = p.key;
     try {
-      await undoPutAway(p.view.route_id, p);
+      await api.firewall.undoPutAway(p.view.route_id, p);
       toast(`Rule ${p.rule} is suggested again`);
-      onchange();
+      onchange(p.view);
     } catch (e) {
       toast(e instanceof ApiError ? e.message : "Couldn't undo it", "error");
     } finally {
@@ -128,7 +127,7 @@
         {#if only && !one}
           <a href={base} class="inline-flex items-center gap-1 rounded-full border bg-background pl-2.5 pr-1.5 py-0.5 text-[12px] hover:border-brass" aria-label="Show every route's">Route {onlyName}<X class="size-3.5 text-muted-foreground" /></a>
         {/if}
-        {#each loaded.failed as f (f.name)}<Alert>Couldn't look at {f.name}: {f.error}</Alert>{/each}
+        {#each loaded.failed as f}<Alert>Couldn't look at {f.name}: {f.error}</Alert>{/each}
         {#if item && !open}
           <Alert kind="warning">That one isn't suggested any more: it was allowed or put away, or its events are over 7 days old.</Alert>
         {/if}
@@ -145,7 +144,7 @@
         {@render list(likely, "likely")}
         {#if one}
           <div class="mt-4">
-            <Lines text={snippet(likely)} label="Once you've looked at {likely.length > 1 ? 'each' : 'it'}, add under {section(views[0].env ?? '')} in docktrine.yaml, then deploy.{file ? '' : ' The app was launched here and has none yet: it needs one for this.'}" />
+            <Lines text={snippet(likely)} label="Once you've looked at {likely.length > 1 ? 'each' : 'it'}, add under {section(views[0].env ?? '')} in docktrine.yaml, then deploy.{noFile(views[0]) ? ' The app was launched here and has none yet: it needs one for this.' : ''}" />
           </div>
         {/if}
       </Section>
@@ -196,12 +195,10 @@
 {/if}
 
 {#if open}
-  <SuggestionDrawer open={step === ""} suggestion={open} view={open.view} {file} mayPutAway={mayPutAway(open.view)} mayAllow={manage && !!route && settable(route)}
+  <SuggestionDrawer open={step === ""} suggestion={open} view={open.view} mayPutAway={mayPutAway(open.view)} mayAllow={manage && !!route && settable(route)}
     onclose={close} onaway={() => (step = "away")} onallow={() => (step = "allow")} />
   <PutAwayForm open={step === "away"} suggestion={open} view={open.view} onclose={() => (step = "")} onsaved={done} />
   {#if route && step === "allow"}
-    <!-- The form takes an event: step 10 gives it the rule, message and path -->
-    <ExclusionForm open {route} onclose={() => (step = "")} onsaved={done}
-      event={{ rule_id: open.rule, message: open.message, method: open.methods.join(", "), host: route.hostnames[0] ?? "", path: open.exclusion?.path ?? open.path, variable: open.variables[0] } as never} />
+    <ExclusionForm open {route} suggested={{ rule: open.rule, message: open.message, path: open.exclusion?.path ?? "" }} onclose={() => (step = "")} onsaved={done} />
   {/if}
 {/if}
