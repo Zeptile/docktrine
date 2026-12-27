@@ -1,5 +1,5 @@
 # A made-up API with what descriptions have in them. Booking a class has the
-# mistake of docs/plans/firewall-exceptions.md: a sessionId that isn't one.
+# mistake of the example in docs/firewall.md: a sessionId that isn't one.
 openapi: 3.1.0
 info: { title: Classes, version: 2026-01-02 }
 servers:

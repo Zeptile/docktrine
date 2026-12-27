@@ -12,7 +12,7 @@ import (
 )
 
 // The thresholds and the rules, settled on lb/labelled's traffic. Why each is
-// what it is: "Suggestions" in docs/plans/firewall-exceptions.md. Changing
+// what it is: "Results" in lb/labelled/README.md. Changing
 // one can make an attack likely, so TestBar has to pass with it.
 const (
 	// Requests of a visitor that matched nothing and were answered well,

@@ -221,4 +221,14 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Finish
 
-- [ ] **12. Rehearsal and docs.** On a throwaway gateway: upgrade from the last release and show that the Caddy config and the answers to requests didn't change; then a new app from nothing, with a check in its CI, `detect`, suggestions, `block`, and an attack that stays refused after every exclusion. "False positives" in `docs/firewall.md` rewritten around the two commands, what's lasting of the design moved there, the Docktrine skill for Claude Code, and the change log's draft. The user removes `docs/plans` before the release.
+- [x] **12. Rehearsal and docs.** On a throwaway gateway: upgrade from the last release and show that the Caddy config and the answers to requests didn't change; then a new app from nothing, with a check in its CI, `detect`, suggestions, `block`, and an attack that stays refused after every exclusion. "False positives" in `docs/firewall.md` rewritten around the two commands, what's lasting of the design moved there, the Docktrine skill for Claude Code, and the change log's draft. The user removes `docs/plans` before the release.
+  - **Notes (step 12):**
+    - `main` (v0.5.3) is merged into this branch: the milestone didn't have it, and it's the release the rehearsal upgrades from.
+    - **Upgrade, v0.5.3 to this:** installed with the installer on `docker:dind`, one node joined, 6 routes in every mode. The Caddy config is the same byte for byte, and so are 25,272 answers (4,212 requests per route), but for the seconds left on the page of a used-up rate limit. Rate limits count from 0 after it, as after any new image.
+    - **New app:** CI failed (1), `--write`, CI passed; `detect` with 26 people in a browser and 8,424 test requests, mostly attacks: 2 likely, both the app's. In `block` without them the alert opened, and it resolved after the deploy. With all 18 exclusions in, unclear ones too, no request of the battery that was refused got through, nor did 11 attacks aimed at the excluded paths.
+    - One of the 26 stayed refused: a message with `/etc/profile` (930120, never suggested). `waf check` offers that one; the docs say so.
+    - **Fixed:** `--save tests/firewall.json` failed in a repository without a `tests/`. It makes the folder now.
+    - **Moved out of `docs/plans`:** what users need to `docs/firewall.md`, the measurements to `lb/labelled/README.md`. No code comment points into `docs/plans` anymore, so it can be removed.
+    - The change log's draft says v0.5.4 and 2026-12-27: check both when tagging.
+    - The Claude Code skill isn't in the repository: `~/.claude/skills/docktrine` on this machine is updated.
+    - Trap: a node's ingress and a second gateway image have to be loaded into `docker:dind` by hand on arm64, as releases are amd64.

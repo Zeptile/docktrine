@@ -368,7 +368,7 @@ Binary bodies are sent as they are; no name in them can be read.
 It says how many it replaced, and that a rule those values would have matched
 isn't found. The server gets requests, keeps none, and its audit log has their
 number only. `--save tests/firewall.json` writes the cleaned list, for a repository,
-and never over a file that's there. The docs say to look through it first: names
+makes its folder, and never writes over a file that's there. The docs say to look through it first: names
 can't tell every secret.
 
 ### Limits

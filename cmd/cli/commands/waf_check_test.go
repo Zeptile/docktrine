@@ -85,7 +85,7 @@ func runCheck(t *testing.T, status int, answer, file string, args ...string) che
 }
 
 func TestCheckPasses(t *testing.T) {
-	r := runCheck(t, 200, checkPassed, suggestManifest, "prod", "--requests", "DIR/requests.json", "--save", "DIR/saved.json")
+	r := runCheck(t, 200, checkPassed, suggestManifest, "prod", "--requests", "DIR/requests.json", "--save", "DIR/tests/saved.json")
 	if r.code != 0 || r.after != suggestManifest {
 		t.Fatalf("exit %d\n%s", r.code, r.out)
 	}
@@ -93,7 +93,7 @@ func TestCheckPasses(t *testing.T) {
 	if r.sent["app"] != "shop" || r.sent["env"] != "prod" || fw["mode"] != "block" || len(r.sent["requests"].([]any)) != 2 {
 		t.Errorf("sent %v", r.sent)
 	}
-	saved, _ := os.ReadFile(filepath.Join(r.dir, "saved.json"))
+	saved, _ := os.ReadFile(filepath.Join(r.dir, "tests", "saved.json"))
 	sent, _ := json.Marshal(r.sent)
 	for what, s := range map[string]string{"sent": string(sent), "saved": string(saved)} {
 		if strings.Contains(s, "c1a9f00d") || !strings.Contains(s, "sessionId") {

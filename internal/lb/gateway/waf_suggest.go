@@ -16,8 +16,8 @@ import (
 // AlertWAFSuggestion: a route in block refuses what looks like its app's own
 // requests (a likely suggestion of internal/suggest). One per route, whose
 // name is the subject; it resolves when nothing is left to suggest: excluded,
-// put away, or too long ago. Design: "Suggestions" in
-// docs/plans/firewall-exceptions.md.
+// put away, or too long ago. What users are told of
+// it: "The alert" in docs/firewall.md.
 const AlertWAFSuggestion = "waf-suggestion"
 
 const (

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -364,8 +365,12 @@ func runWAFCheck(cmd *cobra.Command, args []string) error {
 }
 
 // saveRequests writes the cleaned list, never over a file: it may be the
-// recording, or a list someone wrote.
+// recording, or a list someone wrote. Its folder is made when it isn't there.
 func saveRequests(name string, in *checkFiles) error {
+	// tests/firewall.json, in a repository without a tests/ yet
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return fmt.Errorf("--save: %w", err)
+	}
 	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("--save: %s exists already: remove it first, or give another name", name)

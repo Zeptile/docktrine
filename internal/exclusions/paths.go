@@ -1,7 +1,8 @@
 // Package exclusions works out the firewall exclusions that would let
 // requests pass, and writes them into a docktrine.yaml. It doesn't judge
 // whether they should: that's for waf suggest and waf check, which both use
-// it, and then for a person. Design: docs/plans/firewall-exceptions.md.
+// it, and then for a person. The user's side is
+// "False positives" in docs/firewall.md.
 package exclusions
 
 import (

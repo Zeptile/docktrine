@@ -1,7 +1,7 @@
 // Package suggest finds, in the firewall's events of a route, the exclusions
 // its app needs: what customers ran into, told from what attackers did. It
-// only ever suggests; a person adds an exclusion. Design: "Suggestions" in
-// docs/plans/firewall-exceptions.md.
+// only ever suggests; a person adds an exclusion. What users are told
+// of it: "How it decides" in docs/firewall.md.
 package suggest
 
 import (
