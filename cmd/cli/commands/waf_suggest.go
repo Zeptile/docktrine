@@ -78,6 +78,7 @@ type localFile struct {
 	env string
 	// What it excludes there
 	have []manifest.FirewallExclusion
+	spec manifest.Environment
 }
 
 // readLocalFile returns why there's none, too.
@@ -100,7 +101,7 @@ func readLocalFile(app, env string) (*localFile, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s has no environment %q", manifestFile, env)
 	}
-	l := &localFile{data: data, env: env}
+	l := &localFile{data: data, env: env, spec: e}
 	if e.HTTP != nil && e.HTTP.Firewall != nil {
 		l.have = e.HTTP.Firewall.Exclusions
 	}
@@ -291,6 +292,12 @@ func addSuggestions(s *wafSuggestions, local *localFile, noFile error) error {
 	if wafSuggest.write && local == nil {
 		return fmt.Errorf("nothing written: %w", noFile)
 	}
+	return offerExclusions(s.App, s.Env, add, local, noFile, wafSuggest.write)
+}
+
+// offerExclusions prints the lines for an app's docktrine.yaml, or writes
+// them. noFile is why there's no local one.
+func offerExclusions(app, env string, add []exclusions.Exclusion, local *localFile, noFile error, write bool) error {
 	if len(add) == 0 {
 		return nil
 	}
@@ -298,7 +305,7 @@ func addSuggestions(s *wafSuggestions, local *localFile, noFile error) error {
 		if !errors.Is(noFile, os.ErrNotExist) {
 			fmt.Printf("\nNot compared with the file here: %v.\n", noFile)
 		}
-		fmt.Printf("\nLook at each, add them under %s in %s's %s, then deploy:\n\n%s", s.Env, s.App, manifest.FileName, exclusions.Snippet(add))
+		fmt.Printf("\nLook at each, add them under %s in %s's %s, then deploy:\n\n%s", env, app, manifest.FileName, exclusions.Snippet(add))
 		return nil
 	}
 	edit, err := exclusions.Write(local.data, local.env, add)
@@ -307,7 +314,7 @@ func addSuggestions(s *wafSuggestions, local *localFile, noFile error) error {
 			return err
 		}
 		fmt.Printf("\nLook at each, add them under %s in %s, then deploy:\n\n%s", local.env, manifestFile, exclusions.Snippet(add))
-		if wafSuggest.write {
+		if write {
 			return fmt.Errorf("nothing written: %w", err)
 		}
 		return nil
@@ -321,7 +328,7 @@ func addSuggestions(s *wafSuggestions, local *localFile, noFile error) error {
 	switch {
 	case len(edit.Added) == 0:
 		return nil
-	case wafSuggest.write:
+	case write:
 		fmt.Printf("\n%s, from line %d:\n\n", manifestFile, edit.Line)
 		for _, l := range edit.Lines {
 			fmt.Println("+ " + l)

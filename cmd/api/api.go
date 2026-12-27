@@ -300,6 +300,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Get("/events", handler.ListWAFEvents)
 	firewall.Get("/events/counts", handler.CountWAFEvents)
 	firewall.Get("/suggestions", handler.SuggestExclusions)
+	firewall.Post("/check", act("firewall.check", ""), handler.CheckFirewall)
 	// Bans are the whole gateway's
 	firewall.Get("/bans", viewRoutes, handler.ListBans)
 	firewall.Post("/bans", act("firewall.ban.add", ""), manageRoutes, handler.AddBan)

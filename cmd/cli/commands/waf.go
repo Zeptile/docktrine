@@ -107,6 +107,7 @@ docs/firewall.md.
   docktrine waf events --by rule                  # counted by rule (or route, client)
   docktrine waf set nas.example.com --mode block --dry-run
   docktrine waf suggest prod                      # the exclusions the app needs
+  docktrine waf check prod --requests shop.har    # what it would refuse, before a release
   docktrine waf exclude nas.example.com 942100:/search
   docktrine waf exclusions nas.example.com        # the rules it turned off
   docktrine waf limit nas.example.com --sign-in   # 10 tries a minute per visitor on POST /login
@@ -176,7 +177,7 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 		Long: "The virtual patches every route with the firewall on runs: the set bundled in the gateway's image, or a newer\n" +
 			"signed set Docktrine fetched (it looks every 6 hours). --check looks for a newer one now and applies it."}
 	patchList.Flags().BoolVar(&wafCheck, "check", false, "Look for a newer signed set now, and apply it")
-	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd(), wafPatchCmd(), wafSuggestCmd(), wafFindingsCmd(), wafScanCmd(), wafHoldCmd(), wafAcceptCmd())
+	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd(), wafPatchCmd(), wafSuggestCmd(), wafCheckCmd(), wafFindingsCmd(), wafScanCmd(), wafHoldCmd(), wafAcceptCmd())
 	wafCmd.AddCommand(wafLimitCmds()...)
 	wafCmd.AddCommand(wafBanCmds()...)
 	rootCmd.AddCommand(wafCmd)

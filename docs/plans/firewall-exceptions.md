@@ -289,7 +289,16 @@ would refuse isn't checked, and says so.
   exclusion. Rules that only logged are counted. The exit code is 0 when all
   pass, 1 when one is refused, 2 when it couldn't tell: CI must not take a
   gateway that's away for a pass. `--json` for programs.
-- **Not checked:** rate limits, bans, `allow` and `deny`, and the app itself.
+  A refusal is a 1 also when other requests couldn't be checked: more checking
+  can't make it a pass. Anything that stops the command is a 2, a missing file
+  or a wrong flag included. What matched is named by its variable; its value is
+  only in `--json`.
+- **An environment that isn't deployed yet** is checked too: the settings come
+  from the file.
+- **No exclusion is offered** for a body over the limit, a virtual patch or a
+  rule that only adds up scores. The answer says what changes those.
+- **Not checked:** rate limits, bans, `allow` and `deny`, `max_body`, and the app
+  itself.
 
 ### Secrets in a recording
 
@@ -324,8 +333,8 @@ Binary bodies are sent as they are; no name in them can be read.
 
 It says how many it replaced, and that a rule those values would have matched
 isn't found. The server gets requests, keeps none, and its audit log has their
-number only. `docktrine waf check --save tests/firewall.json` writes the
-cleaned list, for a repository. The docs say to look through it first: names
+number only. `--save tests/firewall.json` writes the cleaned list, for a repository,
+and never over a file that's there. The docs say to look through it first: names
 can't tell every secret.
 
 ### Limits

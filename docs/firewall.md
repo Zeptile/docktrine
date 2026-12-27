@@ -500,7 +500,8 @@ sends. Requests from an older one are counted apart and never `likely`. Who
 can see a route's events can see its suggestions. The MCP tool is
 `suggest_firewall_exclusions`.
 
-To look yourself, count a route's events by rule:
+Before a release, [`docktrine waf check`](#checking-before-a-release) finds
+them without a visitor. To look yourself, count a route's events by rule:
 
 ```sh
 docktrine waf events cms.example.com --by rule --since 7d
@@ -540,6 +541,97 @@ Other ways out:
   limit, or `--others pass` on that route.
 - Something only machines call (webhooks, a registry): leave that route off.
 - A route that's still noisy at paranoia 2 or more: go back to 1.
+
+### Checking before a release
+
+`docktrine waf check` runs requests through the firewall before any visitor
+sends them. Save a recording while you click through the app (the network tab
+of your browser's developer tools, **Save all as HAR**), or have Playwright
+make one:
+
+```console
+$ docktrine waf check prod --requests checkout.har
+shop/prod, the settings of docktrine.yaml: 2 requests, 1 refused, 0 not checked
+
+Refused (403)   POST /api/bookings
+  943110 Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+    Matched   ARGS_NAMES:json.sessionId
+...
+1 request of 2 refused
+```
+
+It ends with the lines to add to `docktrine.yaml`, as `suggest` does; `--write`
+adds them. Then check again: a rule can hide another. Only add those of
+requests that are really the app's.
+
+The gateway judges, with the rules, virtual patches and version it really
+runs, in a firewall built for the check and thrown away. Nothing is applied,
+nothing reaches the app and no event is kept.
+
+- **Settings:** those of the local `docktrine.yaml` on the load balancer's
+  default, so what the next deploy would run, also before the first one.
+  `--deployed` checks what runs now, which is what a route that isn't an app's
+  always gets. It judges as `block` even when the route is in `detect` or `off`.
+- **Requests:** a recording (`.har`), or a list (`.json`) like the tests of a
+  [virtual patch](#virtual-patches). `--requests` can be repeated. Only those to
+  the environment's hostnames are checked. For a recording made locally, say
+  what stands for what: `--map localhost:5173=shop.example.com`.
+- **Exit code:** 0 when every request passes, 1 when one is refused, 2 when it
+  couldn't tell: the load balancer is away, busy for over a minute or on an
+  image from before checks, it ran out of time, or a request couldn't be read.
+- **Not checked:** rate limits, bans, `allow` and `deny`, `max_body`, and the app
+  itself.
+- **Limits:** 1000 requests and 8 MB, 30 seconds. What's past them is reported
+  as not checked.
+
+**Secrets.** A recording has the session of whoever made it. Before anything is
+sent, the CLI drops cookies and replaces passwords, tokens and keys, found by
+their name or shape. It says how many. The server keeps no requests: the audit
+log has their number.
+
+Playwright's recordings have no uploads or binary bodies, so a check with one
+of those exits with 2. Use a recording from Firefox, or leave the upload out.
+
+It needs `apps.deploy` on the environment, or `routes.manage` for a route that
+isn't an app's. The API is `POST /api/firewall/check`, the MCP tool
+`check_firewall`. If Docktrine's own route has the firewall in `block`, that
+route's `body_limit` applies to the check too: a recording larger than it gets
+a 413.
+
+#### In CI
+
+Keep the requests in the repository, and check them before each deploy.
+`--save` writes a recording as a list, without the secrets. Look through it
+before you commit it: names can't tell every secret.
+
+```sh
+docktrine waf check prod --requests checkout.har --save tests/firewall.json
+```
+
+With GitHub Actions, and an [API key](access.md#approving-what-a-key-does)
+that may deploy the app:
+
+```yaml
+name: Firewall
+on: pull_request
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      DOCKTRINE_API_URL: https://docktrine.example.com
+      DOCKTRINE_API_KEY: ${{ secrets.DOCKTRINE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL "$DOCKTRINE_API_URL/cli.sh" | sh
+      - run: docktrine waf check prod --requests tests/firewall.json
+```
+
+Any exit code but 0 fails the job, so a gateway that's away isn't taken for a
+pass. To go on when it couldn't tell, accept a 2 and nothing else:
+
+```sh
+docktrine waf check prod --requests tests/firewall.json || [ $? -eq 2 ]
+```
 
 ### Docktrine's own routes
 
