@@ -156,6 +156,7 @@ const verbs: Record<string, string> = {
   "route.move": "moved the hostname",
   "firewall.ban.add": "banned",
   "firewall.ban.lift": "lifted the ban of",
+  "firewall.check": "checked requests against the firewall of",
   "firewall.candidate.skip": "skipped the patch candidate",
   "firewall.candidate.unskip": "put back the patch candidate",
   "firewall.patch.test": "tested the virtual patch",
