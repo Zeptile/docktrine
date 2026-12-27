@@ -5610,6 +5610,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/firewall/suggestions": {
+            "get": {
+                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The firewall exclusions a route may need",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "route",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "App (with env)",
+                        "name": "app",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment (with app)",
+                        "name": "env",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Events from this time on (RFC 3339); the last 7 days if left out",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "List those left alone too",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFSuggestions"
+                        }
+                    }
+                }
+            }
+        },
         "/gateway/checks": {
             "get": {
                 "description": "The same as a node's checks, with those that only the gateway has. It works when the gateway isn't a node; node is then empty, and the checks of what Docktrine sets up on nodes are left out.",
@@ -15615,6 +15667,75 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.WAFSuggestions": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "An app's route: its exclusions go in docktrine.yaml, not on the route",
+                    "type": "string"
+                },
+                "cut": {
+                    "type": "boolean"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "events": {
+                    "description": "How many events were looked at, and whether there were more, older ones",
+                    "type": "integer"
+                },
+                "exclusions": {
+                    "description": "The exclusions the route has now",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.FirewallExclusion"
+                    }
+                },
+                "left_alone": {
+                    "type": "integer"
+                },
+                "likely": {
+                    "description": "How many there are of each answer",
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "The mode the route runs in now",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "over_limit": {
+                    "description": "Requests with a body over the limit: body_limit is what changes that",
+                    "type": "integer"
+                },
+                "route_id": {
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "suggestions": {
+                    "description": "The likely first, then the unclear; with all, those left alone too (at\nmost 500)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/suggest.Suggestion"
+                    }
+                },
+                "unclear": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "description": "Requests without the evidence, from an older load balancer image",
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.addDeviceRequest": {
             "type": "object",
             "properties": {
@@ -20278,6 +20399,113 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "suggest.Suggestion": {
+            "type": "object",
+            "properties": {
+                "against": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "also": {
+                    "description": "Likely ones: other paths the route has seen that the exclusion covers",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "also_count": {
+                    "type": "integer"
+                },
+                "answer": {
+                    "type": "string",
+                    "enum": [
+                        "likely",
+                        "unclear",
+                        "left_alone"
+                    ]
+                },
+                "customers": {
+                    "description": "Of those the visitors who used the app normally before, and of these\nthe ones with a session (a cookie or Authorization)",
+                    "type": "integer"
+                },
+                "exclusion": {
+                    "description": "Only when it's likely",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.FirewallExclusion"
+                        }
+                    ]
+                },
+                "first": {
+                    "type": "string"
+                },
+                "for": {
+                    "description": "What speaks for it being the app's own, and what against",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "joined": {
+                    "description": "Likely ones: several paths were joined, so it covers everything under\nPath, seen or not",
+                    "type": "boolean"
+                },
+                "last": {
+                    "type": "string"
+                },
+                "message": {
+                    "description": "The rule's own message, not what it matched",
+                    "type": "string"
+                },
+                "methods": {
+                    "description": "These are the customers' alone, when there are any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "path": {
+                    "description": "The path it's about: the exclusion's when it's likely, else what the\nrequests share without their IDs. Empty when they're all over the route",
+                    "type": "string"
+                },
+                "path_count": {
+                    "type": "integer"
+                },
+                "paths": {
+                    "description": "The paths requested, at most 20, and how many there are",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "requests": {
+                    "description": "Everybody's requests, and how many visitors made them",
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "sessions": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "description": "Requests an older gateway image sent no evidence for: nobody knows\nwhether they were customers'",
+                    "type": "integer"
+                },
+                "variables": {
+                    "description": "What matched: where in the request, never the value",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "visitors": {
+                    "type": "integer"
                 }
             }
         },

@@ -24,7 +24,7 @@ only sees the tools its key has permission for:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_databases`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_databases`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `suggest_firewall_exclusions` (the [exclusions an app needs](firewall.md#finding-them), with the reasons; it asks you before adding any), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks), `list_links` ([links to private services](manifest.md#private-services), and live grants), `get_quarantine` (what a [quarantine](containers.md#quarantine) did, and what the app could read), `get_security` (its [security profile](manifest.md#security-profiles), its nodes' minimum and the latest try) |

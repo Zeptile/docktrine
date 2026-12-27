@@ -7,7 +7,7 @@ The design, with the results, is in
 
 ```sh
 PLAYWRIGHT=/path/to/node_modules/playwright lb/labelled/run.sh
-go run ./lb/labelled judge -v dist/labelled/detect.jsonl.gz dist/labelled/block.jsonl.gz
+LABELLED=$PWD/dist/labelled go test -run TestBar -v ./internal/suggest   # judges them, with a table
 ```
 
 About a minute and a half, once the image is built. It runs everything in
@@ -37,8 +37,8 @@ worst case for "the app answered it") and `login` (sends everyone to `/login`).
   A line is an event as the gateway has it, with `kind` and `case`. `client_ok`
   is as the design has it; `client_any` is its first definition, to compare:
   only the run kept here has it, not a new one.
-- `judge.go` is a sketch of the judging, with the thresholds as flags to try
-  others. It goes once `suggest` exists and is tested on the same events.
+- They're judged by [internal/suggest](../../internal/suggest), whose `TestBar`
+  runs on `events/`: no attack may be `likely`.
 - `record.mjs` records the app as Chrome, Firefox and Playwright save it, for
   the tests of [internal/requests](../../internal/requests): run
   `go run ./lb/labelled app 127.0.0.1:18085`, then `record.mjs 18085 OUT.har chrome`,

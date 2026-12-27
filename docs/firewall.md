@@ -451,13 +451,63 @@ Seeing the hold takes `apps.view`; changing it or accepting a risk takes
 
 The Core Rule Set is generic, so some ordinary requests match: a search box
 that takes SQL-looking text, a CMS that posts HTML, an API whose JSON has
-words like `select` and `union`. To find them, count a route's events by
-rule in detect mode:
+words like `select` and `union`.
+
+### Finding them
+
+`docktrine waf suggest` looks at what the firewall refused over the last 7
+days (in `detect`, what it would have) and tells the app's own requests from
+the rest:
+
+```console
+$ docktrine waf suggest prod
+shop/prod, block, since 2026-12-20 09:00: 1 suggestion, 1 unclear, 14 left alone
+
+943110 under /api/bookings   likely the app's own   15 requests, 4 visitors
+  Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+  Matched   ARGS_NAMES:json.sessionId
+  For       4 visitors used the app normally before, 4 with a session
+            the rule looks at the request's form, not at what's in it
+  Against   nothing
+...
+Look at each, add them under prod in docktrine.yaml (--write does), then deploy:
+
+    http:
+      firewall:
+        exclusions:
+          # Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+          - { rule: 943110, path: /api/bookings }
+```
+
+- **likely**: at least 3 visitors with a session ran into it after using the
+  app normally, and the rule is about a request's form: its method, its
+  content type, a parameter's name. The exclusion is ready to add.
+- **unclear**: customers ran into it, but something is missing. Rules that
+  look at what's in a request (SQL, HTML, commands) always end here: a
+  customer's search and an attack look alike. Look at its events, and add the
+  exclusion by hand if the requests are yours.
+- **left alone**: nothing says it's the app's. `--all` lists them.
+
+It never adds one by itself, and it can be wrong: several visitors who behave
+like customers are taken for customers. Look at each before you add it. With
+`--write` it puts the likely ones in `docktrine.yaml` and changes nothing else
+there; they apply on the next deploy. It also says which exclusions are
+deployed but missing in your file, since that deploy would take them away. For
+a route that isn't an app's, it prints the `docktrine waf exclude` lines.
+
+Judging needs the [evidence](#reading-events) a current load balancer image
+sends. Requests from an older one are counted apart and never `likely`. Who
+can see a route's events can see its suggestions. The MCP tool is
+`suggest_firewall_exclusions`.
+
+To look yourself, count a route's events by rule:
 
 ```sh
 docktrine waf events cms.example.com --by rule --since 7d
 docktrine waf events cms.example.com --rule 942100
 ```
+
+### Allowing them
 
 If one rule matches requests you recognise as your own, on one path, turn
 that rule off there, rather than turning the route off or lowering it to
