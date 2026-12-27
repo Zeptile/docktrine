@@ -89,6 +89,9 @@ trial() { # APP: how its trial ended
 		case "$(jq -r .trial.state <<<"$out")" in deploying | watching | going_back) sleep 0.5 ;; *) break ;; esac
 	done
 	jq -c .trial <<<"$out"
+	# Why it couldn't go back is in that deployment's log
+	[ "$(jq -r .trial.state <<<"$out")" != failed ] ||
+		get "/deployments/$(jq .trial.back_deployment_id <<<"$out")" | jq -r .log >&2
 }
 watching() { # APP
 	for _ in $(seq 200); do

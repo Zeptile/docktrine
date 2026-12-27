@@ -4,6 +4,12 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.5.3: Deploys that were cut off (2026-12-27)
+
+### Fixed
+
+- **Stacks after a restart:** if Docktrine restarted while a deploy was replacing a stack's containers, the next deploy could wait for minutes, fail and leave services down. It now removes what the first one left halfway, and keeps the data in the stack's volumes.
+
 ## v0.5.2: Container security (2026-12-26)
 
 ### New

@@ -18,6 +18,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 	"gopkg.in/yaml.v3"
 )
 
@@ -321,6 +323,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 
+	if err := dropHalfReplaced(ctx, cli, t, log); err != nil {
+		return err
+	}
+
 	log.Printf("Starting services")
 	started := time.Now()
 	up := append(base, "up", "--detach", "--remove-orphans", "--wait", "--wait-timeout", waitTimeout)
@@ -350,6 +356,49 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return nil
 	}
 	return waitComposeRouted(ctx, t, exposed, log)
+}
+
+// halfReplacedName is what compose calls a container until the one it replaces
+// is gone: that one's short ID, then the name both should have.
+var halfReplacedName = regexp.MustCompile(`^([0-9a-f]{12})_`)
+
+// halfReplaced are the containers a `compose up` that was cut off had made,
+// but not started, next to the ones they were to replace. Once the old one is
+// gone, only the new one knows its anonymous volumes, so it isn't among them.
+func halfReplaced(containers []container.Summary) []container.Summary {
+	var left []container.Summary
+	for _, c := range containers {
+		m := halfReplacedName.FindStringSubmatch(strings.TrimPrefix(firstName(c.Names), "/"))
+		if c.State != "created" || m == nil {
+			continue
+		}
+		for _, old := range containers {
+			if old.ID != c.ID && strings.HasPrefix(old.ID, m[1]) {
+				left = append(left, c)
+				break
+			}
+		}
+	}
+	return left
+}
+
+// dropHalfReplaced removes them. `compose up` would remove the old containers,
+// keep these and wait for them without starting them.
+func dropHalfReplaced(ctx context.Context, cli *client.Client, t target, log *deployLog) error {
+	list, err := cli.ContainerList(ctx, container.ListOptions{
+		All:     true,
+		Filters: filters.NewArgs(filters.Arg("label", "com.docker.compose.project="+t.project())),
+	})
+	if err != nil {
+		return err
+	}
+	for _, c := range halfReplaced(list) {
+		log.Printf("Removing %s, left by a deploy that was cut off", strings.TrimPrefix(firstName(c.Names), "/"))
+		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{}); err != nil && !errdefs.IsNotFound(err) {
+			return fmt.Errorf("removing what a deploy that was cut off left: %w", err)
+		}
+	}
+	return nil
 }
 
 func refSuffix(src *manifest.GitSource) string {

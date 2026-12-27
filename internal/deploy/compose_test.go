@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/docker/docker/api/types/container"
 	"gopkg.in/yaml.v3"
 )
 
@@ -127,5 +128,26 @@ func TestRegistryAuth(t *testing.T) {
 	}
 	if d.registryAuth("docker.io/library/nginx") != "" {
 		t.Error("credentials must not be sent to other registries")
+	}
+}
+
+func TestHalfReplaced(t *testing.T) {
+	c := func(id, name, state string) container.Summary {
+		return container.Summary{ID: id + strings.Repeat("0", 52), Names: []string{"/" + name}, State: state}
+	}
+	old, other := "13f4bfa50f61", "14dd7f19bb7c"
+	got := []string{}
+	for _, c := range halfReplaced([]container.Summary{
+		c(old, "shop-prod-web-1", "running"),
+		c("aaaaaaaaaaaa", old+"_shop-prod-web-1", "created"),
+		// The one it replaces is gone: it alone has its volumes
+		c("bbbbbbbbbbbb", other+"_shop-prod-db-1", "created"),
+		c("cccccccccccc", "shop-prod-new-1", "created"),
+		c("dddddddddddd", old+"_shop-prod-web-2", "running"),
+	}) {
+		got = append(got, c.ID[:12])
+	}
+	if len(got) != 1 || got[0] != "aaaaaaaaaaaa" {
+		t.Errorf("got %v", got)
 	}
 }
