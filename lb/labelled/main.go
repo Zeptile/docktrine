@@ -2,15 +2,17 @@
 // visitor of it known to be ordinary or hostile, and keeps the events a
 // gateway made of it. run.sh runs it all; see README.md.
 //
-//	labelled app                      the small app behind the gateway
+//	labelled app [ADDR]               the small app behind the gateway
 //	labelled send -tests DIR ...      everyone but the browser's visitors
 //	labelled events -labels F ...     the events so far, labelled
 //	labelled judge EVENTS...          what suggest would say of them
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -20,7 +22,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "app":
-		err = serveApp(":8080")
+		err = serveApp(cmp.Or(strings.Join(os.Args[2:], ""), ":8080"))
 	case "send":
 		err = send(os.Args[2:])
 	case "events":

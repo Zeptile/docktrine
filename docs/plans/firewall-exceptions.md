@@ -268,7 +268,7 @@ touched, nothing reaches the app, and no event is stored.
 - **Which requests:** those to the environment's hostnames; the others are
   counted and left out. `--map localhost:5173=shop.example.com` (repeatable)
   is for a recording made locally, and changes `Host`, `Origin` and `Referer`
-  together. An API description takes `--from https://shop.example.com`, the
+  together, to `https`. An API description takes `--from https://shop.example.com`, the
   site that calls it, since some rules look at that.
 - **Result:** each refused request with its rule, what matched and the
   exclusion. Rules that only logged are counted. The exit code is 0 when all
@@ -284,8 +284,28 @@ the CLI:
 - drops `Cookie`, and replaces `Authorization` and headers that look like keys
   with a placeholder;
 - replaces the values of fields named like a secret (`password`, `token`,
-  `secret`, `apiKey`...) in queries, forms and JSON;
+  `secret`, `apiKey`, `sessionId`...) in queries, forms, uploads, JSON, XML and
+  GraphQL, also when one is inside another, and in `Referer`;
+- replaces those with a vaguer name (`key`, `code`, `state`...) only when the
+  value looks made by a machine, since a code editor's `code` is just what trips
+  the rules;
+- replaces tokens known by their shape (JWTs, private keys, `user:password@`)
+  anywhere, and long random parts of a path after a name such as
+  `reset-password`, by an ID, so the path still folds as the real one does;
 - never sends responses.
+
+All else stays byte for byte, since the rules may trip on how it's written.
+
+**What can't be read isn't sent,** and is listed as not checked: a compressed
+body, a broken upload, a body the recording doesn't have. Browsers differ:
+
+| | Uploads and binary bodies |
+|---|---|
+| Firefox | exact |
+| Chrome | bytes that aren't text are replaced in the recording: checked, marked as inexact |
+| Playwright | no body at all: not checked |
+
+Binary bodies are sent as they are; no name in them can be read.
 
 It says how many it replaced, and that a rule those values would have matched
 isn't found. The server gets requests, keeps none, and its audit log has their
@@ -299,7 +319,9 @@ Building the rule set takes a gateway real CPU, so: one check or patch test at
 a time, 1000 requests and 8 MB, a time budget past which the rest is reported
 as not checked (exit code 2), and a busy gateway is waited for, then said.
 A check with only cleaned `GET`s of images and scripts would be wasteful: exact
-repeats, and static files past the first of a kind, are sent once.
+repeats, and static files past the first of a kind (one directory, one
+extension, nothing odd in the address), are sent once. A list is sent whole.
+Requests past the limits are listed as not checked.
 
 It needs `apps.deploy` on the environment, which a CI key has; a custom route,
 `routes.manage`. Someone who may deploy can already set the firewall.
