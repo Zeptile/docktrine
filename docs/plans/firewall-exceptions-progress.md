@@ -183,7 +183,7 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Screens
 
-- [ ] **9. The screens, designed as a whole.** A prototype from the existing components: suggestions on the Firewall page and on an environment, one opened with its reasons, the lines to copy, the form for a custom route, putting away, nothing to suggest, and evidence an older gateway doesn't send. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again. [Design](firewall-exceptions.md#screens)
+- [x] **9. The screens, designed as a whole.** A prototype from the existing components: suggestions on the Firewall page and on an environment, one opened with its reasons, the lines to copy, the form for a custom route, putting away, nothing to suggest, and evidence an older gateway doesn't send. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again. [Design](firewall-exceptions.md#screens)
   - **Notes (step 9):** the box is open on purpose: look at the prototype, then tick it.
     - `web/prototypes/firewall-suggestions` (its README says how to run it and where to look): the real UI on a mock. `web/src` is unchanged; `vite.config.ts` puts the lines into `Firewall`, `EnvironmentDetail` and `RouteFirewall` as they load, and fails if a line it looks for changed. Those edits are step 10's diff.
     - **Decisions** are in the design (Screens), with pictures: a Suggestions tab for all routes, a new Firewall tab on an environment, a drawer with an address, likely ones counted, judged once per visit and not polled.
@@ -194,6 +194,9 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - **Open:** opening the Firewall page judges every route with refusals, at worst seconds (step 8's cost). If that's too much on a small server, load it only on the tab and leave the count out.
     - The mock's reasons are copied from `internal/suggest`; it isn't tested against the API.
 - [ ] **10. Suggestions in the UI.** Builds step 9 with shared components and no new look: names, spacing, empty and error states, phones. Docs screenshots. <!-- step: parallel -->
+  - **Decided by the user after step 9's prototype:**
+    - The Suggestions tab's count shows as soon as the Firewall page opens, as in the prototype; the cost of judging the routes on each visit is accepted.
+    - An app launched from the UI has no `docktrine.yaml`: add that to the suggestions API's answer (with its tests and `./swagger-gen.sh`), and say so on the Firewall page as the environment's tab does.
 - [ ] **11. API descriptions.** `waf check` reads OpenAPI 3, JSON or YAML: every operation with its examples or made-up values, `--from`, and references inside the file only, loops included. Says which operations it couldn't make a request for. Tested on a few large public descriptions, and on one with the example's mistake. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
 
 ## Finish
