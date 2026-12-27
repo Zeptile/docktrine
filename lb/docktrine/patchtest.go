@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -91,8 +92,11 @@ const (
 	maxTestRequests = 1000
 )
 
-// One test at a time: each builds a WAF with the whole rule set
+// One patch test or check (wafcheck.go) at a time: each builds a WAF with
+// the whole rule set
 var patchTesting sync.Mutex
+
+var errTestRunning = errors.New("another patch test or check is running: try again in a moment")
 
 func (a *Admin) patchTest(w http.ResponseWriter, r *http.Request) error {
 	if r.Method != http.MethodPost {
@@ -105,7 +109,7 @@ func (a *Admin) patchTest(w http.ResponseWriter, r *http.Request) error {
 		return apiError(http.StatusBadRequest, fmt.Errorf("decoding the test: %w", err))
 	}
 	if !patchTesting.TryLock() {
-		return apiError(http.StatusTooManyRequests, errors.New("another patch test is running: try again in a moment"))
+		return apiError(http.StatusTooManyRequests, errTestRunning)
 	}
 	defer patchTesting.Unlock()
 	res, err := RunPatchTest(t)
@@ -130,45 +134,57 @@ func RunPatchTest(t PatchTest) (*PatchTestResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	waf := &WAF{Route: "patch-test", Mode: ModeBlock, set: set, sink: newEvents(EventRingSize)}
-	if err := waf.Validate(); err != nil {
-		return nil, err
-	}
-	built, err := buildWAF(waf.Directives())
+	waf := &WAF{Route: "patch-test", Mode: ModeBlock, set: set}
+	done, err := waf.buildTest()
 	if err != nil {
 		// A rule Coraza can't parse
 		return nil, fmt.Errorf("patch %s: %w", p.ID, err)
 	}
-	defer built.Destruct()
-	waf.waf = built
+	defer done()
 	out := &PatchTestResult{Results: make([]TestResult, len(t.Requests))}
 	for i, tr := range t.Requests {
-		res := TestResult{Name: tr.Name, Events: []Event{}}
 		req, err := tr.Request()
 		if err != nil {
-			res.Error = err.Error()
-			out.Results[i] = res
+			out.Results[i] = TestResult{Name: tr.Name, Error: err.Error(), Events: []Event{}}
 			continue
 		}
-		after := waf.sink.since(0, 0).Last
-		rec := httptest.NewRecorder()
-		herr := waf.ServeHTTP(rec, req, caddyhttp.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) error {
-			res.Passed = true
-			w.WriteHeader(http.StatusOK)
-			return nil
-		}))
-		res.Status = rec.Code
-		var he caddyhttp.HandlerError
-		if errors.As(herr, &he) {
-			res.Status = he.StatusCode
-		}
-		for _, e := range waf.sink.since(after, maxEventPage).Events {
-			if e.Patch == p.ID {
-				res.Events = append(res.Events, e)
-			}
-		}
+		res := waf.runTest(tr.Name, req)
+		res.Events = slices.DeleteFunc(res.Events, func(e Event) bool { return e.Patch != p.ID })
 		out.Results[i] = res
 	}
 	out.Millis = time.Since(start).Milliseconds()
 	return out, nil
+}
+
+// buildTest makes w a WAF of its own, whose events stay out of the ring
+// and whose requests are nobody's. done throws it away.
+func (w *WAF) buildTest() (done func(), err error) {
+	if err := w.Validate(); err != nil {
+		return nil, err
+	}
+	built, err := buildWAF(w.Directives())
+	if err != nil {
+		return nil, err
+	}
+	w.waf, w.sink = built, newEvents(maxEventPage)
+	return func() { built.Destruct() }, nil
+}
+
+// runTest is what a request gets from w, which buildTest made.
+func (w *WAF) runTest(name string, req *http.Request) TestResult {
+	res := TestResult{Name: name}
+	after := w.sink.since(0, 0).Last
+	rec := httptest.NewRecorder()
+	err := w.ServeHTTP(rec, req, caddyhttp.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) error {
+		res.Passed = true
+		rw.WriteHeader(http.StatusOK)
+		return nil
+	}))
+	res.Status = rec.Code
+	var he caddyhttp.HandlerError
+	if errors.As(err, &he) {
+		res.Status = he.StatusCode
+	}
+	res.Events = w.sink.since(after, maxEventPage).Events
+	return res
 }

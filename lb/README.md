@@ -141,6 +141,30 @@ out of the ring) and `started`: a new value means the gateway restarted and
 
 What it costs (CPU and memory, by request and body): [bench/README.md](bench/README.md#the-firewall).
 
+**Checks.** `POST /docktrine/waf/check` says what a route's firewall would
+answer, before any visitor asks:
+
+```json
+{"firewall": {"paranoia": 1, "exclusions": [{"rule": 942100, "path": "/search"}]},
+ "requests": [{"name": "save", "method": "POST", "target": "/api/pages",
+               "headers": {"Content-Type": "application/json"}, "body": "{}",
+               "protocol": "HTTP/2.0"}]}
+```
+
+- `firewall` is the handler's settings without `handler`; `route` and `mode`
+  are ignored: it judges as `block`. The virtual patches are the running
+  config's. The WAF is built for the check and thrown away; no event, ban or
+  count is kept.
+- A body that isn't text goes in `body_base64`. `Content-Length` is always the
+  body's own. `protocol` is `HTTP/1.1` (default), `HTTP/2.0` or `HTTP/3.0`.
+- `results` has one per request, in order: `checked`, `status`, `passed` and
+  `events`, also of a request that passed. `checked: false` says nothing about
+  the request: `error` has why (Go's server would refuse it with a 400), or
+  the answer's `stopped` does.
+- At most 1,000 requests and 8 MiB. It stops, between two requests, after 30
+  seconds or 10,000 events. One check or patch test at a time: 429 for another.
+- `GET /docktrine/state` says `"waf_checks": true` when the image has it.
+
 ## Rate limits
 
 `docktrine_limit` counts a route's requests per visitor, ahead of basic auth

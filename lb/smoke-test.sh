@@ -259,7 +259,23 @@ check_routes() {
 	[[ "$out" =~ \"status\":0,\"client_ok\":[1-9][0-9]*,\"credentials\":false ]] || fail "firewall ($1): no evidence in $out"
 	pass "firewall lets an upload through and blocks an attack ($1)"
 }
+
+# Checks: what a route's firewall would answer, without a route or an event
+check_requests() {
+	local attack='"method":"GET","target":"/search?id=1%27%20OR%20%271%27=%271%27%20UNION%20SELECT%20password%20FROM%20users--"' last out
+	last=$(admin http://lb/docktrine/waf/events | grep -o '"last":[0-9]*')
+	out=$(admin -X POST -H 'Content-Type: application/json' http://lb/docktrine/waf/check -d '{"firewall":{'"$1"'},"requests":[
+		{"name":"home","method":"GET","target":"/"},{"name":"attack",'"$attack"'},
+		{"name":"upload","method":"POST","target":"/up","headers":{"Content-Type":"application/octet-stream"},"body_base64":"AP/+"}]}')
+	out=$(grep -oE '"status":[0-9]+,"passed":(true|false)|"stopped"' <<<"$out" | grep -oE '[0-9]+|stopped' | tr '\n' ' ')
+	[ "$out" = "$2" ] || fail "check with {$1}: got '$out'"
+	[ "$(admin http://lb/docktrine/waf/events | grep -o '"last":[0-9]*')" = "$last" ] || fail "a check's events were kept"
+}
 check_routes "after load"
+check_requests '' "200 403 200 "
+check_requests '"exclusions":[{"rule":930000,"to":942999,"path":"/search"}]' "200 200 200 "
+[[ "$(admin http://lb/docktrine/state)" == *'"waf_checks":true'* ]] || fail "the state doesn't say it checks requests"
+pass "checks judge requests by the settings given, and keep no event"
 
 # The rate limit: two requests to /login, then 429, also after the config is
 # loaded again; other paths go on
