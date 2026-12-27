@@ -315,6 +315,8 @@ var endpoints = []endpoint{
 	{"PUT /api/routes/:id/rate-limits", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/routes/:id/firewall/put-away", access.AppsDeploy, inside, "no", "yes", "own", "or routes.manage, which a route that isn't an app's takes"},
+	{"DELETE /api/routes/:id/firewall/put-away", access.AppsDeploy, inside, "no", "yes", "own", "or routes.manage, which a route that isn't an app's takes"},
 	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	// Each alert by its kind: apps.view, routes.view, network.view, else admins
 	{"GET /api/alerts", access.AppsView, inside, "own", "own", "own", "routes.view, network.view, or every permission, by kind"},
@@ -518,6 +520,8 @@ var mcpTools = []struct {
 	{"lift_ban", "DELETE /api/firewall/bans", `{"address": "203.0.113.9"}`},
 	{"add_firewall_exclusion", "POST /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100, "path": "/search", "dry_run": true}`},
 	{"remove_firewall_exclusion", "DELETE /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100}`},
+	{"put_away_firewall_suggestion", "POST /api/routes/:id/firewall/put-away", `{"id": 1, "rule": 911100, "path": "/x", "reason": "a scanner"}`},
+	{"put_away_firewall_suggestion", "DELETE /api/routes/:id/firewall/put-away", `{"id": 1, "rule": 911100, "path": "/x", "undo": true}`},
 	{"delete_route", "DELETE /api/routes/:id", `{"id": 3, "confirm": "nas"}`},
 	{"move_hostname", "POST /api/routes/move", `{"hostname": "nas.example.com", "to": "lb"}`},
 	{"preview_npm_import", "GET /api/lb/import", `{}`},
@@ -574,6 +578,7 @@ func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
 // person, a Docker node with a container of each app, NPM behind a load
 // balancer, and the WireGuard network on (10.88.0.0/24).
 type server struct {
+	lb   *gateway.Manager
 	t    *testing.T
 	app  *fiber.App
 	db   *database.DB
@@ -707,6 +712,7 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	s.lb = m
 	h.SetDatabases(managed.New(db, postgres.New()))
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))

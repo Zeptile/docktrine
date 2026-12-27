@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/exclusions"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
@@ -40,6 +41,7 @@ type wafSuggestions struct {
 	Unclear     int                    `json:"unclear"`
 	LeftAlone   int                    `json:"left_alone"`
 	Suggestions []suggest.Suggestion   `json:"suggestions"`
+	PutAway     []database.WAFPutAway  `json:"put_away"`
 }
 
 var wafSuggest struct {
@@ -57,7 +59,8 @@ docktrine.yaml, or a route (ID or name; apps' are app/env).
 It only suggests. Look at each before adding it: visitors who behave like
 customers are taken for customers. An app's exclusions go in its
 docktrine.yaml, for the next deploy; --write puts the likely ones there. For
-other routes, it prints the docktrine waf exclude lines.
+other routes, it prints the docktrine waf exclude lines. What isn't the
+app's, docktrine waf put-away hides, with the reason; --all lists those.
 
   docktrine waf suggest prod
   docktrine waf suggest prod --write
@@ -66,7 +69,7 @@ other routes, it prints the docktrine waf exclude lines.
 	f.String("app", "", "App name (default: from "+manifest.FileName+")")
 	f.String("branch", "", "Branch of a preview environment (default: current git branch)")
 	f.StringVar(&wafSuggest.since, "since", "", "Events from this time on, or a duration ago like 24h (default: 7d)")
-	f.BoolVar(&wafSuggest.all, "all", false, "List what's left alone too")
+	f.BoolVar(&wafSuggest.all, "all", false, "List what's left alone or put away too")
 	f.BoolVar(&wafSuggest.write, "write", false, "Add the likely ones to "+manifest.FileName)
 	return cmd
 }
@@ -261,6 +264,15 @@ func printSuggestions(s *wafSuggestions, local *localFile) {
 		if x.AlsoCount > 0 {
 			fmt.Println("  Covers    also " + some(x.Also, x.AlsoCount))
 		}
+	}
+	if n := len(s.PutAway); n > 0 && wafSuggest.all {
+		fmt.Println("\nPut away:")
+		for _, p := range s.PutAway {
+			fmt.Printf("  %s   by %s, %s: %s\n", printable(exclusionString(lb.FirewallExclusion{Rule: p.Rule, Path: p.Path})),
+				printable(p.PutAwayBy), p.PutAwayAt.Local().Format("2006-01-02"), printable(p.Reason))
+		}
+	} else if n > 0 {
+		fmt.Printf("\n%d put away as not the app's: --all lists them.\n", n)
 	}
 	if !wafSuggest.all && s.LeftAlone > 0 {
 		fmt.Println("\n--all lists those left alone.")

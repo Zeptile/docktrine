@@ -294,6 +294,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	routes.Put("/:id/rate-limits", act("route.rate_limits", "route"), manageRoutes, handler.SetRouteRateLimits)
 	routes.Post("/:id/firewall/exclusions", act("route.firewall.exclude", "route"), manageRoutes, handler.AddFirewallExclusion)
 	routes.Delete("/:id/firewall/exclusions", act("route.firewall.include", "route"), manageRoutes, handler.RemoveFirewallExclusion)
+	// Of an app's route, apps.deploy on its environment will do
+	routes.Post("/:id/firewall/put-away", act("route.firewall.put_away", "route"), handler.PutAwaySuggestion)
+	routes.Delete("/:id/firewall/put-away", act("route.firewall.put_away_undo", "route"), handler.UndoPutAwaySuggestion)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
 	// The firewall's events: those of the routes the caller sees
 	firewall := api.Group("/firewall")

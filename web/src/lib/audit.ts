@@ -151,6 +151,8 @@ const verbs: Record<string, string> = {
   "route.balancing": "changed the load balancing of",
   "route.firewall": "changed the firewall of",
   "route.firewall.exclude": "turned a firewall rule off on",
+  "route.firewall.put_away": "put a firewall suggestion away on",
+  "route.firewall.put_away_undo": "showed a firewall suggestion again on",
   "route.firewall.include": "turned a firewall rule back on for",
   "route.rate_limits": "changed the rate limits of",
   "route.move": "moved the hostname",

@@ -203,13 +203,29 @@ An exclusion already in place isn't suggested again. One in the deployed
 would take it away.
 
 **Put away:** "not ours" hides a suggestion, with who and why, until it's
-undone. It comes back by itself only if it covers a new path.
+undone. It comes back by itself only if it covers a new path. Paths are
+compared without their IDs, or each new order would bring it back. As it also
+silences the alert, it takes `apps.deploy` on the app's environment, or
+`routes.manage`; one that's left alone needn't be put away.
 
 **Alert:** when a `likely` one appears on a route in `block`, visitors are
 being refused now, so it opens `waf-suggestion` through the
 [channels](../alerts.md) that exist. One per route, resolved when nothing is
 left to suggest. It names the rule and the path, never a value. A search box
 that `block` refuses is never `likely`, so it opens none: the docs say so.
+
+It's looked for every 10 minutes, apart from the loop that reads the events. A
+route whose exclusions or put-away ones changed is judged within a minute, one
+without new events only once an hour, and one where fewer than 3 addresses with
+a session were refused by a rule that can be `likely` isn't judged at all.
+Measured on a laptop, with a path and a request for every event:
+
+| 100,000 events | Time | Memory at most |
+|---|---|---|
+| On one route (the newest 50,000 are read) | 1.2 s | 81 MB |
+| On two routes | 3.3 s | 103 MB |
+| No visitor with a session, such as scanners | 29 ms | under 1 MB |
+| Nothing new since the last look | 14 ms | under 1 MB |
 
 ## Paths
 

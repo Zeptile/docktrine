@@ -495,10 +495,44 @@ there; they apply on the next deploy. It also says which exclusions are
 deployed but missing in your file, since that deploy would take them away. For
 a route that isn't an app's, it prints the `docktrine waf exclude` lines.
 
+#### Not ours
+
+When a suggestion isn't your app's, put it away. That hides it for everyone,
+with your name and reason:
+
+```sh
+docktrine waf put-away prod 911100:/api/import --reason "a scanner"
+docktrine waf suggest prod --all                    # lists what was put away, too
+docktrine waf put-away prod 911100:/api/import --undo
+```
+
+The firewall doesn't change: it keeps refusing those requests. The suggestion
+comes back by itself only if it covers a new path; another ID in the same path
+isn't one. Putting one away takes `apps.deploy` on the app's environment, or
+`routes.manage`.
+
+#### The alert
+
+In `block`, a likely suggestion means visitors are being refused now, so it
+opens a `waf-suggestion` [alert](alerts.md), one per route, with the rules and
+paths and never what matched. It resolves when nothing likely is left: the
+exclusion is deployed, the suggestion is put away, or its events are over 7
+days old. Whoever sees the route's events sees it.
+
+- It's looked for every 10 minutes, and within a minute after a deploy or
+  putting one away.
+- **It doesn't catch everything.** A search box that `block` refuses is never
+  `likely`, so it opens none. Look at the unclear ones before you turn on
+  `block`.
+- With 100,000 events, a look takes about 3 seconds and up to 100 MB of
+  memory on a laptop. Routes without new events, or that no visitor with a
+  session was refused on, take milliseconds.
+
 Judging needs the [evidence](#reading-events) a current load balancer image
 sends. Requests from an older one are counted apart and never `likely`. Who
 can see a route's events can see its suggestions. The MCP tool is
-`suggest_firewall_exclusions`.
+`suggest_firewall_exclusions`, and `put_away_firewall_suggestion` to put one
+away.
 
 To look yourself, count a route's events by rule:
 

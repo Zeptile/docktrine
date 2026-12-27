@@ -268,6 +268,7 @@ func main() {
 	wgHub.SetOnHostAccess(func() { lbGateway.Push(gateway.CauseReconcile) })
 	go lbGateway.Run(context.Background())
 	go lbGateway.RunTraffic(context.Background())
+	go lbGateway.RunSuggestions(context.Background())
 	// Virtual patch sets published between releases
 	lbGateway.SetPatchReleases(gateway.PatchReleasesFromEnv())
 	go lbGateway.RunPatchUpdates(context.Background())
