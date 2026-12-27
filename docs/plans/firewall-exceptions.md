@@ -374,11 +374,35 @@ as for patch tests.
 
 ## Screens
 
-On the Firewall page, **Suggestions** beside the events; on an environment's
-firewall panel, its own. Each has the rule, path, reasons, the lines to copy
-(an app) or **Allow this rule** filled in (another route), its events, and
+On the Firewall page, **Suggestions** beside the events; on an environment, a
+**Firewall** tab with its own. Each has the rule, path, reasons, the lines to
+copy (an app) or **Allow this rule** filled in (another route), its events, and
 **Not ours**. Checking stays in the CLI, the API and MCP, where the files are.
-Pictures come with step 9.
+
+The [prototype](../../web/prototypes/firewall-suggestions/README.md) is the
+product's UI with these screens put in and a made-up install behind it.
+
+![The Firewall page's Suggestions](firewall-exceptions/firewall.png)
+![One opened, and one put away](firewall-exceptions/opened.png)
+![An environment's Firewall tab](firewall-exceptions/environment.png)
+![On a phone: the list, one opened, the form for a custom route, and an older gateway](firewall-exceptions/phone.png)
+
+- **Two lists**, likely and unclear, on one page for all routes. Under them what
+  was put away, with who, why and **Undo**, and how many were left alone.
+- **A suggestion opens in a drawer** with an address of its own
+  (`#/firewall/suggestions?item=<route>:<rule>:<path>`). One that's gone says
+  so. `?route=<id>` shows one route's: the alert and a route's page link there.
+- **The lines of all likely ones together** are on the environment's tab: pasted
+  one by one, each would bring its own `http:`.
+- **The tab counts the likely ones only.** The environment says it beside its
+  firewall's mode, too.
+- **Judging isn't free**, and the API does one route at a time: the page asks
+  once as it opens and after a change, only for routes with something refused
+  in the last 7 days, one after the other. One that fails doesn't hide the rest.
+- **Unknown:** with an older gateway's requests a warning counts them, and a
+  visitor is "not known if they use the app", never "0 used the app".
+- **Nothing to suggest** isn't the same as a firewall that's off, or as a route
+  that couldn't be judged: each says which it is.
 
 ## How it's tested
 

@@ -8,7 +8,8 @@ import base from "../../vite.config";
 const web = path.resolve(import.meta.dirname, "../..");
 type Mock = ReturnType<typeof import("./mock").mock>;
 
-const api = (): Plugin => ({
+// module: the mock, from web/ on. firewall-suggestions has one of its own
+export const api = (module: string): Plugin => ({
   name: "mock-api",
   configureServer(server) {
     const sessions = new Map<string, Mock>();
@@ -22,7 +23,7 @@ const api = (): Plugin => ({
       const cookies = Object.fromEntries((req.headers.cookie ?? "").split("; ").map((c) => c.split("=")));
       const key = `${cookies.mock ?? ""} ${cookies.view ?? ""}`;
       try {
-        if (!sessions.has(key)) sessions.set(key, ((await server.ssrLoadModule("/prototypes/container-security/mock.ts")) as typeof import("./mock")).mock(cookies.view ?? ""));
+        if (!sessions.has(key)) sessions.set(key, ((await server.ssrLoadModule(module)) as typeof import("./mock")).mock(cookies.view ?? ""));
         let text = "";
         for await (const part of req) text += part;
         const url = new URL(req.url ?? "/", "http://mock");
@@ -41,4 +42,4 @@ const api = (): Plugin => ({
   },
 });
 
-export default defineConfig({ ...base, root: web, plugins: [...(base.plugins ?? []), api()], resolve: { alias: { $lib: path.join(web, "src/lib") } }, server: { port: 5180 } });
+export default defineConfig({ ...base, root: web, plugins: [...(base.plugins ?? []), api("/prototypes/container-security/mock.ts")], resolve: { alias: { $lib: path.join(web, "src/lib") } }, server: { port: 5180 } });

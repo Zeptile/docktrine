@@ -96,6 +96,9 @@ in `web/src/lib/security.ts`.
 [`web/prototypes/container-security`](../web/prototypes/container-security/README.md)
 runs the web UI on a made-up install with a node and an app in every
 situation, and checks each screen in a browser.
+[`web/prototypes/firewall-suggestions`](../web/prototypes/firewall-suggestions/README.md)
+does the same for the firewall's suggestions, whose screens aren't in the
+product yet.
 
 ## Vulnerability scans
 
