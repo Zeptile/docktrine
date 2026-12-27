@@ -29,7 +29,9 @@
   import BackupsPanel from "./BackupsPanel.svelte";
   import FindingsPanel from "./findings/FindingsPanel.svelte";
   import EnvRouting from "./routes/EnvRouting.svelte";
+  import EnvFirewall from "./firewall/EnvFirewall.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
+  import { likely, loadOne, plural, type Loaded } from "./firewall/suggestions";
   import ReplicasPanel from "./ReplicasPanel.svelte";
   import EnvSecurity from "./security/EnvSecurity.svelte";
   import LiftDrawer from "./security/LiftDrawer.svelte";
@@ -71,6 +73,7 @@
     { id: "logs", label: "Logs" },
     { id: "secrets", label: "Secrets" },
     { id: "backups", label: "Backups" },
+    ...(detail?.firewall ? [{ id: "firewall", label: "Firewall", count: likely(suggested) }] : []),
     { id: "security", label: "Security" },
     { id: "vulnerabilities", label: "Vulnerabilities" },
     ...($can("containers.shell", res) ? [{ id: "shell", label: "Shell" }] : []),
@@ -82,6 +85,23 @@
 
   let detail: EnvironmentDetail | null = null;
   let error: string | null = null;
+  // The firewall's suggestions: once for each route and deploy, which may
+  // change its exclusions, not each time the page asks again
+  let suggested: Loaded | null = null;
+  let suggestedOf = "";
+  $: judge(detail?.firewall?.route_id, detail?.environment?.current_deployment_id);
+  function judge(route?: number, deployment?: number) {
+    if (!route || suggestedOf === `${route}:${deployment}`) return;
+    if (!suggestedOf.startsWith(`${route}:`)) suggested = null;
+    suggestedOf = `${route}:${deployment}`;
+    loadSuggested(route);
+  }
+  let asked = 0;
+  async function loadSuggested(route: number) {
+    const n = ++asked;
+    const l = await loadOne(api.firewall, route, `${app}/${env}`);
+    if (n === asked) suggested = l;
+  }
 
   // Selected deployment whose log is shown; refreshed while it runs
   let selectedId: number | null = null;
@@ -467,6 +487,7 @@
             <span data-testid="env-firewall-mode"><ModeBadge mode={fw.firewall.mode ?? "off"} /></span>
             <span class="text-muted-foreground">{fw.from === "docktrine.yaml" ? "from docktrine.yaml" : "the default"}{fw.unused ? "; the gateway's image has none yet" : ""}</span>
             {#if fw.firewall.mode !== "off"}<a href="#/firewall/events?route={fw.route_id}" class="text-link hover:underline">Events</a>{/if}
+            {#if likely(suggested)}<a href="{base}/firewall" class="text-link hover:underline" data-testid="env-suggestions">{plural(likely(suggested) ?? 0, "suggestion")}</a>{/if}
           </p>
           {#if fw.rate_limits?.length}
             <p class="text-[13px] mt-1.5" data-testid="env-rate-limits" title="Set by docktrine.yaml's http.rate_limits, applied on each deploy">
@@ -611,6 +632,8 @@
     <FindingsPanel {app} {env} server={environment?.server} />
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
+  {:else if activeTab === "firewall" && detail.firewall}
+    <EnvFirewall firewall={detail.firewall} loaded={suggested} base="{base}/firewall" {query} onchange={() => detail?.firewall && loadSuggested(detail.firewall.route_id)} />
   {:else if activeTab === "security"}
     <div bind:this={securityAt} class="scroll-mt-20">
       <EnvSecurity {app} {env} section={environment?.is_preview ? "preview" : env} view={security} error={security ? null : securityError} quarantine={inQuarantine ? (quarantine ?? undefined) : undefined}

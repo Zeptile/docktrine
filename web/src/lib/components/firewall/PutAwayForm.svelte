@@ -1,14 +1,13 @@
 <script lang="ts">
   // "Not ours": hides a suggestion for everyone, with the reason
-  import { ApiError } from "$lib/api";
+  import { api, ApiError, type FirewallSuggestion, type RouteSuggestions } from "$lib/api";
   import { toast } from "$lib/toast";
-  import Alert from "$lib/components/ui/Alert.svelte";
-  import Button from "$lib/components/ui/Button.svelte";
-  import Drawer from "$lib/components/ui/Drawer.svelte";
+  import Alert from "../ui/Alert.svelte";
+  import Button from "../ui/Button.svelte";
+  import Drawer from "../ui/Drawer.svelte";
   import { LoaderCircle } from "lucide-svelte";
-  import { putAway, type RouteSuggestions, type Suggestion } from "./suggestions";
 
-  let { open, suggestion: s, view, onclose, onsaved }: { open: boolean; suggestion: Suggestion; view: RouteSuggestions; onclose: () => void; onsaved: () => void } = $props();
+  let { open, suggestion: s, view, onclose, onsaved }: { open: boolean; suggestion: FirewallSuggestion; view: RouteSuggestions; onclose: () => void; onsaved: () => void } = $props();
 
   let reason = $state("");
   let error = $state<string | null>(null);
@@ -21,7 +20,7 @@
     saving = true;
     error = null;
     try {
-      await putAway(view.route_id, s, reason.trim());
+      await api.firewall.putAway(view.route_id, s, reason.trim());
       toast(`Rule ${s.rule} is put away on ${view.route_name}`);
       onsaved();
     } catch (e) {

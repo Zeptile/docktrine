@@ -1,11 +1,10 @@
-// With it running: every screen in light and dark at 1440, 820 and 390
+// The firewall's suggestions on the mock (firewall.ts). Every screen in light and dark at 1440, 820 and 390
 // pixels, for errors and for what's wider than the window; then used as
-// someone would. "node check.mjs 390" runs the screens at one width, "use" the
+// someone would. "node check-firewall.mjs 390" runs the screens at one width, "use" the
 // rest. SHOTS=<directory> keeps a picture of each screen.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
-process.env.MOCK ??= "http://localhost:5187";
-const { browser, open } = await import("../container-security/browser.mjs");
+import { browser, open } from "./browser.mjs";
 
 const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
@@ -15,7 +14,7 @@ const item = (route, rule, path) => `?item=${encodeURIComponent(`${route}:${rule
 const PATCH = item(3, 911100, "/api/bookings/");
 const LONG = "/api/v2/organisations/reservations-and-appointments/recurring-bookings";
 
-// By view (mock.ts): a name for the picture, the address, and the buttons to
+// By view (firewall.ts): a name for the picture, the address, and the buttons to
 // press there
 const screens = {
   "": { firewall: all, "one-route": `${all}?route=5`, likely: all + PATCH, unclear: all + item(3, 942100, "/search"), custom: all + item(5, 911100, "/api/posts/"), "put-away": [all + PATCH, "Not ours…"], allow: [all + item(5, 911100, "/api/posts/"), "Allow this rule…", "Check"], gone: all + item(3, 1, "/x"), overview: "#/firewall", events: "#/firewall/events", env: env("shop"), "env-likely": env("shop") + PATCH, "env-nothing": env("blog"), "env-off": env("notes"), "env-other-tab": "#/apps/shop/production/security", route: "#/routes/5" },
@@ -23,12 +22,13 @@ const screens = {
   old: { firewall: all, open: all + PATCH, env: env("shop") },
   error: { firewall: all, env: env("shop") }, slow: { firewall: all },
   long: { firewall: all, open: all + item(3, 943110, LONG), env: env("shop") },
+  launched: { firewall: all + PATCH, env: env("shop") },
   viewer: { firewall: all, open: all + item(5, 911100, "/api/posts/"), env: env("shop") },
 };
 let failed = 0;
 
 async function everyScreen(width, theme, view) {
-  const s = await open(width, theme, view);
+  const s = await open(width, theme, view && `firewall-${view}`, 900, 1, view === "slow");
   for (const [name, at] of Object.entries(screens[view])) {
     const [to, ...press] = [at].flat();
     await s.go(to);
@@ -50,7 +50,7 @@ async function everyScreen(width, theme, view) {
 }
 
 async function use(name, width, view, run) {
-  const s = await open(width, "light", view);
+  const s = await open(width, "light", view && `firewall-${view}`);
   try {
     await run(s.page, s.go);
     assert.deepEqual(s.errors, []);
@@ -116,6 +116,13 @@ const uses = [
     await p.getByTestId("env-suggestions").click();
     await p.getByText("Once you've looked at each, add under production in docktrine.yaml").waitFor();
     assert.equal((await p.locator("main pre").first().innerText()).match(/rule:/g).length, 2);
+  }],
+  ["an app launched here is told it needs a docktrine.yaml, on both pages", 1440, "launched", async (p, go) => {
+    await go("#/firewall/suggestions");
+    await row(p, "943110").click();
+    await dialog(p).getByText("The app was launched here and has no docktrine.yaml yet").waitFor();
+    await go("#/apps/shop/production/firewall");
+    await p.getByText("The app was launched here and has none yet").waitFor();
   }],
   ["an older gateway: nothing is likely, and unknown isn't zero", 1440, "old", async (p, go) => {
     await go("#/firewall/suggestions");

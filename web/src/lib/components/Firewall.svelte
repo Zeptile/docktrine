@@ -1,11 +1,12 @@
 <script lang="ts">
   // The Firewall page: #/firewall (the default and each HTTP route's mode),
-  // #/firewall/events[?filters], #/firewall/patches, #/firewall/local-patches,
+  // #/firewall/events[?filters], #/firewall/suggestions[?route=&item=],
+  // #/firewall/patches, #/firewall/local-patches,
   // #/firewall/bans and #/firewall/images.
   // Changes go through FirewallForm, which checks them first. Without
   // routes.view, only the events of one's apps, and the virtual patches.
   import { onMount } from "svelte";
-  import { api, ApiError, type LBRoute, type LBSettings, type WAFEventCount } from "$lib/api";
+  import { api, ApiError, type LBRoute, type LBSettings, type RouteSuggestions, type WAFEventCount } from "$lib/api";
   import { canEverywhere } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
@@ -15,6 +16,8 @@
   import { Pencil, FileCode, Gauge } from "lucide-svelte";
   import Bans from "./firewall/Bans.svelte";
   import EventLog from "./firewall/EventLog.svelte";
+  import Suggestions from "./firewall/Suggestions.svelte";
+  import { likely, loadAll, reload, type Loaded } from "./firewall/suggestions";
   import LimitsForm from "./firewall/LimitsForm.svelte";
   import ProxiesForm from "./firewall/ProxiesForm.svelte";
   import { MODE_TEXT, describeLimit } from "./firewall/limits";
@@ -43,6 +46,9 @@
   let counts = $state<Map<string, WAFEventCount>>(new Map());
   let wouldBlock = $state<Map<string, number>>(new Map());
   let error = $state<string | null>(null);
+  // What may be the apps' own requests, of every route
+  let suggested = $state<Loaded | null>(null);
+  let suggestError = $state<string | null>(null);
   let view = $derived($canEverywhere("routes.view"));
   let manage = $derived($canEverywhere("routes.manage"));
   // The form: the default (null route) or a route
@@ -55,7 +61,7 @@
   // Old links (#/firewall?route=…) are the events'
   const EVENT_KEYS = ["route", "rule", "client", "action", "window", "by"];
   let active = $derived(
-    tab === "events" || tab === "images" || tab === "patches" || (tab === "bans" || tab === "local-patches") && view ? tab
+    tab === "events" || tab === "suggestions" || tab === "images" || tab === "patches" || (tab === "bans" || tab === "local-patches") && view ? tab
     : !tab && [...new URLSearchParams(query).keys()].some((k) => EVENT_KEYS.includes(k)) ? "events"
     // The overview is all about the routes
     : view ? "" : "events",
@@ -69,6 +75,7 @@
   let tabs = $derived([
     ...(view ? [{ id: "", label: "Overview", href: "#/firewall" }] : []),
     { id: "events", label: "Events", href: "#/firewall/events", count: total.events ? count(total.events) : undefined },
+    { id: "suggestions", label: "Suggestions", href: "#/firewall/suggestions", count: likely(suggested) },
     { id: "patches", label: "Virtual patches", href: "#/firewall/patches" },
     // The whole gateway's
     ...(view ? [{ id: "local-patches", label: "Local patches", href: "#/firewall/local-patches" }, { id: "bans", label: "Bans", href: "#/firewall/bans" }] : []),
@@ -101,8 +108,26 @@
     }
   }
 
-  onMount(() => {
+  // As the page opens and after a change, not with the counts: judging isn't
+  // free
+  let asked = 0;
+  async function loadSuggested(only?: RouteSuggestions) {
+    const n = ++asked;
+    try {
+      const l = only && suggested ? await reload(api.firewall, suggested, only) : await loadAll(api.firewall);
+      if (n === asked) [suggested, suggestError] = [l, null];
+    } catch (e) {
+      if (n === asked) suggestError = e instanceof ApiError ? e.message : "Couldn't load the suggestions";
+    }
+  }
+  // A mode or an exclusion changes both, of one route or all of them
+  function changed(only?: RouteSuggestions) {
     load();
+    loadSuggested(only);
+  }
+
+  onMount(() => {
+    changed();
     // As often as Docktrine reads the gateway
     const t = setInterval(() => !document.hidden && loadCounts(), 10_000);
     return () => clearInterval(t);
@@ -154,11 +179,17 @@
 
   {#if active === "events"}
     <section aria-label="Events">
-      <EventLog {filter} {onfilter} {routes} {manage} onchange={load} />
+      <EventLog {filter} {onfilter} {routes} {manage} onchange={() => changed()} />
       {#if settings}
         <p class="text-[13px] text-muted-foreground mt-3">Kept {settings.firewall_events.days ?? 14} days, or the last {(settings.firewall_events.events ?? 100_000).toLocaleString()} events, whichever is fewer.</p>
       {/if}
     </section>
+  {:else if active === "suggestions"}
+    {#if suggestError}
+      <Alert>{suggestError}</Alert>
+    {:else}
+      <Suggestions loaded={suggested} {routes} base="#/firewall/suggestions" {query} off={!!settings && modes.every((m) => m === "off")} onchange={changed} />
+    {/if}
   {:else if active === "bans" && settings}
     <Bans {settings} {manage} onchange={load} />
   {:else if active === "patches"}
@@ -258,7 +289,7 @@
 {/if}
 
 {#if settings && routes}
-  <FirewallForm open={!!editing} route={editing?.route} {settings} {routes} onclose={() => (editing = null)} onsaved={() => { editing = null; load(); }} />
+  <FirewallForm open={!!editing} route={editing?.route} {settings} {routes} onclose={() => (editing = null)} onsaved={() => { editing = null; changed(); }} />
   <LimitsForm open={!!limiting} route={limiting ?? undefined} {settings} onclose={() => (limiting = null)} onsaved={() => { limiting = null; load(); }} />
   <ProxiesForm open={proxies} {settings} onclose={() => (proxies = false)} onsaved={() => { proxies = false; load(); }} />
 {/if}

@@ -48,6 +48,7 @@
         {:else}Set on this route; what it leaves blank follows the default.{/if}
         {#if route.source === "system" && fw && fw.mode !== "off"}What Docktrine's own API needs is let through already.{/if}
         <a href="#/firewall/events?route={route.id}" class="text-link hover:underline ml-1 whitespace-nowrap">All its events</a>
+        {#if fw && fw.mode !== "off"}<a href="#/firewall/suggestions?route={route.id}" class="text-link hover:underline ml-2 whitespace-nowrap">Suggestions</a>{/if}
       </p>
     </div>
     {#if manage && settings && settable(route)}<Button size="sm" variant="outline" onclick={() => (editing = true)}><Pencil /> Change</Button>{/if}

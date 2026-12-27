@@ -5646,7 +5646,7 @@ const docTemplate = `{
         },
         "/firewall/suggestions": {
             "get": {
-                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
+                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), which one launched from the web UI (origin ui) doesn't have yet, a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
                 "produces": [
                     "application/json"
                 ],
@@ -16075,6 +16075,13 @@ const docTemplate = `{
                         "off",
                         "detect",
                         "block"
+                    ]
+                },
+                "origin": {
+                    "description": "ui for an app launched from the web UI: it has no docktrine.yaml yet,\nand needs one for its exclusions",
+                    "type": "string",
+                    "enum": [
+                        "ui"
                     ]
                 },
                 "over_limit": {

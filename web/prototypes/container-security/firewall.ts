@@ -1,8 +1,8 @@
-// The API's answers about the firewall of a made-up install; the rest are
-// ../container-security/mock.ts's. Changes last as long as the session.
-import type { FirewallExclusion, FirewallMode } from "../../src/lib/api";
-import { mock as others, type Answer } from "../container-security/mock";
-import type { PutAway, RouteSuggestions, Suggestion } from "./suggestions";
+// The API's answers about the made-up install's firewall; the rest are
+// mock.ts's. Changes last as long as the session. The reasons are copied from
+// internal/suggest.
+import type { FirewallExclusion, FirewallMode, FirewallSuggestion as Suggestion, PutAwaySuggestion as PutAway, RouteSuggestions } from "../../src/lib/api";
+import { mock as others, type Answer } from "./mock";
 
 const H = 3_600_000;
 const ago = (hours: number) => new Date(Date.now() - hours * H).toISOString();
@@ -41,11 +41,13 @@ const ROUTES = (): Route[] => [
   { id: 8, name: "notes/production", app: "notes", mode: "off", own: true, exclusions: [], left_alone: 0, over_limit: 0, suggestions: [], put_away: [] },
 ];
 
-// view: empty (nothing to suggest), quiet (nothing matched at all), off, old
-// (an older gateway), error (one route can't be judged), long (names),
-// slow (judging never ends) or viewer
-export function mock(view: string) {
-  const rest = others(view === "viewer" ? view : "");
+// view: mock.ts's, or for the firewall firewall- and one of these: empty (nothing to suggest), quiet (nothing
+// matched at all), off, old (an older gateway), error (one route can't be
+// judged), long (names), slow (judging never ends), launched (shop has no
+// docktrine.yaml) or viewer
+export function mock(session: string) {
+  const view = session.startsWith("firewall-") ? session.slice(9) : "";
+  const rest = others(view === "viewer" ? view : view ? "" : session);
   let routes = ROUTES();
   if (view === "empty" || view === "quiet" || view === "off") routes = routes.map((r) => ({ ...r, suggestions: [], put_away: [], over_limit: 0, left_alone: view === "empty" ? r.left_alone : 0, mode: view === "off" ? "off" : r.mode }));
   // It sends no evidence, so nobody is known to be a customer
@@ -55,7 +57,7 @@ export function mock(view: string) {
   const plain = (r: Route) => ({ id: r.id, name: r.name, kind: "http", hostnames: [r.app ? `${r.app}.example.com` : r.name], match: {}, backends: [{ address: "10.90.0.21:8080" }], tls: "acme", options: {}, priority: 0, source: r.app ? "generated" : "custom", enabled: true, created_at: ago(2000), updated_at: ago(90), app: r.app, env: r.app && "production", firewall: r.own ? { mode: r.mode, exclusions: r.exclusions } : undefined });
   const judged = (r: Route): RouteSuggestions => {
     const n = (a: string) => r.suggestions.filter((x) => x.answer === a).length;
-    return { route_id: r.id, route_name: r.name, app: r.app, env: r.app && "production", mode: r.mode, since: ago(168), events: 400, cut: false, unknown: r.suggestions.reduce((a, x) => a + x.unknown, 0), over_limit: r.over_limit, exclusions: r.exclusions, likely: n("likely"), unclear: n("unclear"), left_alone: r.left_alone, suggestions: r.suggestions, put_away: r.put_away };
+    return { route_id: r.id, route_name: r.name, app: r.app, env: r.app && "production", origin: view === "launched" && r.app === "shop" ? "ui" : undefined, mode: r.mode, since: ago(168), events: 400, cut: false, unknown: r.suggestions.reduce((a, x) => a + x.unknown, 0), over_limit: r.over_limit, exclusions: r.exclusions, likely: n("likely"), unclear: n("unclear"), left_alone: r.left_alone, suggestions: r.suggestions, put_away: r.put_away };
   };
   // An event for each path, as many as there are; what was left alone has none
   const events = () => routes.flatMap((r) => r.suggestions.flatMap((x, i) => x.paths.map((path, j) => ({

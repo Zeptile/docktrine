@@ -1,4 +1,5 @@
-// The user docs' pictures of the security pages, in light and dark, at the size
+// The user docs' pictures of the security pages and the firewall's
+// suggestions, in light and dark, at the size
 // of the other ones there. "node shots.mjs security" takes only that one.
 import { browser, open } from "./browser.mjs";
 
@@ -17,6 +18,8 @@ const shots = [
     await dialog(p).getByRole("button", { name: "See who connects" }).click();
     await dialog(p).getByTestId("node-ports-report").waitFor();
   }],
+  ["firewall-suggestions", "", "#/firewall/suggestions"],
+  ["firewall-suggestion", "", "#/firewall/suggestions?item=3:943110:/api/bookings", (p) => dialog(p).waitFor()],
   ["network-node", "up", "#/network/nodes/mtl-1", async (p) => {
     await dialog(p).getByTestId("sample").click();
     await dialog(p).getByTestId("isolation-report").waitFor();
