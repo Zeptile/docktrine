@@ -65,12 +65,16 @@ what tell a customer from a scanner. The gateway adds, to events only:
 | Field | What it is | Why |
 |---|---|---|
 | `status` | How the app answered, when the request reached it (`detect`, `logged`); 0 when it was refused | An app that answers 2xx to a write understood the request |
-| `client_ok` | How many of this visitor's requests on this route the app answered 2xx or 3xx in the last hour, capped at 1000 | Customers have used the app; most scanners get refusals and 404s |
+| `client_ok` | How many of this visitor's requests on this route matched nothing and got a 2xx or 304 in the last hour, before this one, capped at 1000 | Customers have used the app; most scanners get refusals and 404s |
 | `credentials` | Whether it carried a cookie or `Authorization`; never the value | A hint only: anyone can send one |
 
-- `client_ok` needs a count for requests that match nothing too. It's a
-  bounded map per route, the least recent forgotten first, on the path every
-  request takes: its cost is measured before it's kept.
+- `client_ok` doesn't count redirects: an app that sends everyone to its
+  sign-in page would call every scanner a customer. Nor requests that matched
+  a rule: an attack the app answered would count for the next one.
+- It's on the path every request takes, in a bounded map, the longest unused
+  forgotten first (the rate limits' counters). Measured: 0.25 µs, 96 bytes and
+  17.5 MiB with 131,072 visitors, full. Through a real gateway, a `GET` took
+  1.1 µs more CPU, of 643 µs, which is less than runs differ by. It's kept.
 - A visitor is what [rate limits](../firewall.md#rate-limits) count as one.
 - An event is added when the app's answer starts, or when the handler returns
   without one. A long download or a websocket doesn't hold it back, and one
@@ -88,33 +92,96 @@ Events of one route, over 7 days by default, grouped by rule and
 
 - **likely**: the app's own requests. Shown with the exclusion.
 - **unclear**: shown apart, with what's missing, and no exclusion ready to
-  paste.
+  paste. Those most customers ran into come first.
 - **left alone**: counted, and listed with `--all`.
 
-What it goes by:
+Only a request the firewall refused, or would have (`would_block`), counts.
 
-| For | Against |
+**A customer** is a visitor who, before it, made at least 3 ordinary requests
+(`client_ok`), matched on at most 5 paths, and matched nothing on the
+never-suggested list. The others count neither for a suggestion nor against
+it, or a scanner could hide one.
+
+**likely** takes all of these:
+
+| Reason | Why |
 |---|---|
-| Several visitors, or one who keeps retrying the same request | The visitor also matched other rules, or on many paths |
-| They used the app normally (`client_ok`) | They did nothing else here |
-| The app answered 2xx to it (`detect`) | The app answered 404 |
-| It matched a name, a method or a type, not a value | It matched an attack's shape in a value |
-| The same variable each time | A different one each time |
+| At least 3 customers with a session (`credentials`) | One can fool it, by using the app first. Two in the traffic did by chance |
+| The rule looks at the request's form, not at what's in it | Below |
+| The app didn't refuse most of them (`status`, in `detect`) | A 404 or a 400 isn't a feature |
+| The same requests matched no other rule, or only ones that are likely too | The exclusion alone wouldn't let them pass |
+| The path isn't `/` | That's the whole route |
 
-A 2xx to a `GET` counts for little: a single-page app answers every path with
-its index page.
+The rules that look at form, and when:
+
+| Rule | Is | Only when |
+|---|---|---|
+| 911100 | a method | `PUT`, `PATCH` or `DELETE`, on a path without a file extension: scanners leave files behind with `PUT` |
+| 920420 | a content type | a plain `application/` or `text/` type, with no parameter but `charset` |
+| 943110, 943120 | a parameter named like a session | in JSON, not in a link or a form: a link is how session fixation is done, and JSON from another domain needs the app's permission (CORS) |
+
+**unclear** takes 2 customers, session or not, or one who tried 3 times, and an
+app that didn't refuse it. All rules that look at values (SQL, HTML, commands)
+stop here, however many customers they stopped: `check` can clear them, since
+there the requests are known to be fine.
 
 Never suggested, whatever the evidence:
 
 - Virtual patches, bans and rate limits: they have their own switches.
-- Rules for files no app serves on purpose (930120, 930130 and the like).
+- What no app's own request has: a scanner's User-Agent (913100), backups and
+  configuration files (920440, 930130), files of the system (930120, 930121),
+  Shellshock (932170, 932171), Log4Shell (944150 to 944152).
 - A body over the limit: that's `body_limit`, and the answer says so.
 - The whole route. If a rule matches all over it, the answer lists the paths
   and says that `waf exclude` or `docktrine.yaml` can do it by hand.
 
-The weights and thresholds come from step 1, against
-[labelled traffic](#how-its-tested), and are constants in one file with a test
-that names each case. No model, no score shown: the reasons are the answer.
+These are constants in one file with a test that names each case. No model, no
+score shown: the reasons are the answer.
+
+### What the labelled traffic says
+
+[lb/labelled](../../lb/labelled/README.md) sends it through a real gateway and
+judges it. Each case is judged as if nobody else had come. Groups (a rule under
+a path) at paranoia 1, `detect` / `block`:
+
+| Who | Cases | likely | unclear | left alone |
+|---|---|---|---|---|
+| People in a browser | 1 app | 4 / 4 | 6 / 14 | 9 / 1 |
+| Ordinary requests of other frameworks, no session | 5 | 0 / 0 | 8 / 10 | 2 / 0 |
+| One person retrying; a webhook | 2 | 0 / 0 | 1 / 1 | 1 / 1 |
+| Each attack test alone | 5678 | 0 / 0 | 0 / 0 | 8612 / 8462 |
+| All of a rule's attacks from one customer | 224 | 0 / 0 | 205 / 205 | 949 / 944 |
+| **A customer who repeats one attack** | 2839 | **0 / 0** | 3903 / 3901 | 403 / 330 |
+| 5 customers, each another attack, one page | 129 | 0 / 0 | 191 / 191 | 134 / 134 |
+| 5 customers, the same attack | 177 | 1 / 1 | 279 / 277 | 31 / 22 |
+| Victims of a session fixation link | 1 | 0 / 0 | 1 / 1 | 0 / 0 |
+| Scanners: a whole list, alone or mixed with use | 6 | 0 / 0 | 0 / 0 | 576 / 534 |
+| Scanners: 5 addresses for each single path | 207 | 0 / 0 | 56 / 56 | 259 / 238 |
+
+- **What's found:** `PATCH` and `DELETE` of a booking, `PUT` of a profile, a
+  `sessionId` in JSON and a beacon sent as text: 4 of the app's 19 groups, but
+  98 of the 149 requests `block` refused its people. What isn't: searches, HTML
+  posts, messages with commands in them, a file import.
+- **With everyone on the route at once** (but the 5 with the same attack, and
+  those below), the same 4 are likely and nothing else.
+- **At paranoia 4**, no other attack is likely, and 2 of the 4 stay: more rules
+  match the same requests.
+- **Letting rules that look at values be likely** finds 5 more groups in the
+  browser's traffic, and calls 137 crowds of attackers likely. That's why not.
+- **2 visitors instead of 3** lets one of those crowds through; 1 lets 39
+  customers who repeat an attack through. 5 loses one of the 4. Asking for 5
+  ordinary requests loses 3 of them: an API sees few requests per person.
+  The limit of 5 paths changed nothing here: the other reasons were enough.
+
+**What it can't do:** several addresses that behave as customers and send what
+customers send are taken for customers. The one "same attack" above is that, a
+`PATCH` that's an attack only because the test says so, and so are 4 cases made
+to show it. And a cookie counts for much: if scanners kept theirs, 4 of the
+single paths (`PUT /api/v1/users/1` and the like) would be likely on an app
+that answers 200 to anything. What such a crowd could gain is small: a person
+is offered a line that lets a method, a type or a name through under one path.
+Every rule that looks for an attack stays on there. That's also why no other
+rule can be likely.
 
 An exclusion already in place isn't suggested again. One in the deployed
 `docktrine.yaml` that the local file lacks is said first: the next deploy
@@ -126,7 +193,8 @@ undone. It comes back by itself only if it covers a new path.
 **Alert:** when a `likely` one appears on a route in `block`, visitors are
 being refused now, so it opens `waf-suggestion` through the
 [channels](../alerts.md) that exist. One per route, resolved when nothing is
-left to suggest. It names the rule and the path, never a value.
+left to suggest. It names the rule and the path, never a value. A search box
+that `block` refuses is never `likely`, so it opens none: the docs say so.
 
 ## Paths
 
@@ -250,7 +318,9 @@ is made here:
   is a failure.
 
 The bar: no attack in the set is `likely`. Missing a false positive is the
-smaller mistake, since `check` and the events are still there.
+smaller mistake, since `check` and the events are still there. Several
+addresses that do only what customers do are outside it, and
+[said so](#what-the-labelled-traffic-says).
 
 ## Left out
 

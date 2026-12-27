@@ -1,0 +1,203 @@
+--- a/docktrine/events.go
++++ b/docktrine/events.go
+@@ -40,6 +40,14 @@
+ 	CVE   string `json:"cve,omitempty"`
+ 	// The body was over the limit: pass (inspected up to it) or refuse
+ 	OverLimit string `json:"over_limit,omitempty"`
++	// How the app answered; 0 when the request never reached it
++	Status int `json:"status"`
++	// The visitor's requests on this route in the last hour that the app
++	// answered 2xx or 3xx, before this one; and those that matched nothing
++	// and got a 2xx or 304
++	ClientAny   int  `json:"client_any"`
++	ClientOK    int  `json:"client_ok"`
++	Credentials bool `json:"credentials"`
+ 
+ 	anomaly bool
+ 	// The rule is a local patch's in detect
+--- a/docktrine/evidence.go
++++ b/docktrine/evidence.go
+@@ -0,0 +1,117 @@
++package docktrine
++
++import (
++	"errors"
++	"net/http"
++	"time"
++
++	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
++)
++
++// How long, how many visitors of a route, and up to how much a visitor's
++// answered requests are counted
++const (
++	answeredFor = time.Hour
++	maxAnswered = 1 << 17
++	answeredCap = 1000
++)
++
++// theAnswered counts them, per route and visitor: counters of limitstore.go,
++// so bounded, and the longest unused go first.
++var theAnswered = newLimitStore(maxAnswered)
++
++// seen is k's count over the last hour, without keeping one that isn't there.
++func (s *limitStore) seen(k limitKey) int {
++	sh := s.shard(k)
++	sh.mu.Lock()
++	defer sh.mu.Unlock()
++	i, ok := sh.index[k]
++	if !ok {
++		return 0
++	}
++	c, now := &sh.entries[i], s.now()
++	cur, prev, start := c.cur, c.prev, c.start
++	switch gone := now - start; {
++	case gone >= 2*c.per:
++		return 0
++	case gone >= c.per:
++		cur, prev, start = 0, cur, start+c.per
++	}
++	n := int(cur) + int(mulDiv(uint64(prev), uint64(c.per-(now-start)), uint64(c.per)))
++	return min(n, answeredCap)
++}
++
++// answer is a request whose answer hasn't started yet: its events wait for
++// the status, and one the app answers well counts for its visitor.
++type answer struct {
++	*caddyhttp.ResponseWriterWrapper
++	w      *WAF
++	events []Event
++	// Every answer of 2xx or 3xx (client_any), and those of 2xx or 304 to a
++	// request that matched nothing (client_ok)
++	any, ok limitKey
++	done    bool
++}
++
++func (w *WAF) answer(rw http.ResponseWriter, client string, events []Event) *answer {
++	v := visitorOf(client)
++	a := &answer{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: rw}, w: w, events: events,
++		any: limitKey{w.answered, v}, ok: limitKey{w.answered + 1, v}}
++	if len(events) > 0 {
++		any, ok := theAnswered.seen(a.any), theAnswered.seen(a.ok)
++		for i := range events {
++			events[i].ClientAny, events[i].ClientOK = any, ok
++		}
++	}
++	return a
++}
++
++// settle is the answer's start: 0 when there was none.
++func (a *answer) settle(status int) {
++	if a.done {
++		return
++	}
++	a.done = true
++	if len(a.events) > 0 {
++		for i := range a.events {
++			a.events[i].Status = status
++		}
++		a.w.events().add(a.events)
++	}
++	if status < 200 || status >= 400 {
++		return
++	}
++	theAnswered.take(a.any, answeredCap, answeredFor)
++	if len(a.events) == 0 && (status < 300 || status == http.StatusNotModified) {
++		theAnswered.take(a.ok, answeredCap, answeredFor)
++	}
++}
++
++func (a *answer) serve(r *http.Request, next caddyhttp.Handler) error {
++	status := http.StatusBadGateway
++	// Deferred: reverse_proxy panics to cut a connection
++	defer func() { a.settle(status) }()
++	err := next.ServeHTTP(a, r)
++	if err == nil {
++		status = http.StatusOK
++		return nil
++	}
++	status = http.StatusInternalServerError
++	var he caddyhttp.HandlerError
++	if errors.As(err, &he) && he.StatusCode != 0 {
++		status = he.StatusCode
++	}
++	return err
++}
++
++func (a *answer) WriteHeader(status int) {
++	if status >= 200 || status == http.StatusSwitchingProtocols {
++		a.settle(status)
++	}
++	a.ResponseWriterWrapper.WriteHeader(status)
++}
++
++func (a *answer) Write(p []byte) (int, error) {
++	a.settle(http.StatusOK)
++	return a.ResponseWriterWrapper.Write(p)
++}
+--- a/docktrine/waf.go
++++ b/docktrine/waf.go
+@@ -67,6 +67,8 @@
+ 	set *patchSet
+ 	// Where its events go: theEvents, but for a patch test's
+ 	sink *events
++	// Its route in theAnswered
++	answered uint64
+ }
+ 
+ func (w *WAF) events() *events {
+@@ -229,6 +231,7 @@
+ 	if w.Mode == ModeOff {
+ 		return nil
+ 	}
++	w.answered = limitID("answered", w.Route)
+ 	set, err := patchesFor(ctx)
+ 	if err != nil {
+ 		return fmt.Errorf("docktrine_waf: virtual patches: %w", err)
+@@ -458,6 +461,7 @@
+ 	}
+ 	blocked := w.Mode == ModeBlock && (interruption != nil || refused)
+ 
++	var events []Event
+ 	if len(in.matches) > 0 {
+ 		base := Event{
+ 			Time:       time.Now().UTC(),
+@@ -469,6 +473,8 @@
+ 			Path:       truncate(r.URL.Path, maxPath),
+ 			Blocked:    blocked,
+ 			WouldBlock: wouldBlock,
++			// Whether there is one, never what it is
++			Credentials: r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "",
+ 		}
+ 		if overLimit {
+ 			base.OverLimit = OverPass
+@@ -476,7 +482,6 @@
+ 				base.OverLimit = OverRefuse
+ 			}
+ 		}
+-		var events []Event
+ 		for _, m := range in.matches {
+ 			if m.anomaly {
+ 				continue
+@@ -497,10 +502,10 @@
+ 			e.RuleID, e.Message, e.Severity = m.RuleID, m.Message, m.Severity
+ 			events = append(events, e)
+ 		}
+-		w.events().add(events)
+ 	}
+-
++	a := w.answer(rw, client, events)
+ 	if blocked {
++		a.settle(0)
+ 		if interruption != nil {
+ 			// Not a body over the limit: large isn't hostile
+ 			banHit(r, client)
+@@ -513,7 +518,7 @@
+ 		return refuse(rw, r, http.StatusRequestEntityTooLarge, tx.ID(),
+ 			"The request's body is larger than the firewall inspects.")
+ 	}
+-	return next.ServeHTTP(rw, r)
++	return a.serve(r, next)
+ }
+ 
+ // RequestIDHeader carries a refused request's ID, as its events have it.
