@@ -5,7 +5,6 @@
 //	labelled app [ADDR]               the small app behind the gateway
 //	labelled send -tests DIR ...      everyone but the browser's visitors
 //	labelled events -labels F ...     the events so far, labelled
-//	labelled judge EVENTS...          what suggest would say of them
 package main
 
 import (
@@ -17,7 +16,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail(fmt.Errorf("usage: labelled app|send|events|judge"))
+		fail(fmt.Errorf("usage: labelled app|send|events"))
 	}
 	var err error
 	switch os.Args[1] {
@@ -27,8 +26,6 @@ func main() {
 		err = send(os.Args[2:])
 	case "events":
 		err = collect(os.Args[2:])
-	case "judge":
-		err = judge(os.Args[2:])
 	default:
 		err = fmt.Errorf("no command %q", os.Args[1])
 	}

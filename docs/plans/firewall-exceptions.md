@@ -40,20 +40,24 @@ release.
 
 ```console
 $ docktrine waf suggest prod
-shop/prod, block, the last 7 days: 1 suggestion, 14 rules left alone
+shop/prod, block, since 2026-12-20 09:00: 1 suggestion, 0 unclear, 14 left alone
 
 943110 under /api/bookings   likely the app's own   15 requests, 4 visitors
   Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
-  Matched the name of a parameter: ARGS_NAMES:json.sessionId
-  For   the visitors used the app normally around it, and matched nothing else
+  Matched   ARGS_NAMES:json.sessionId
+  For       4 visitors used the app normally before, 4 with a session
+            the rule looks at the request's form, not at what's in it
   Against   nothing
+
+--all lists those left alone.
+
+Look at each, add them under prod in docktrine.yaml (--write does), then deploy:
 
     http:
       firewall:
         exclusions:
+          # Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
           - { rule: 943110, path: /api/bookings }
-
-Add it to docktrine.yaml (or run this with --write), then deploy.
 ```
 
 ## Evidence
@@ -104,7 +108,9 @@ Only a request the firewall refused, or would have (`would_block`), counts.
 **A customer** is a visitor who, before it, made at least 3 ordinary requests
 (`client_ok`), matched on at most 5 paths, and matched nothing on the
 never-suggested list. The others count neither for a suggestion nor against
-it, or a scanner could hide one.
+it, or a scanner could hide one. Nor do their paths have a say in where an
+exclusion ends, or made-up ones could widen it. An IPv6 visitor is a /64, as
+for rate limits, or one person's addresses would pass for several.
 
 **likely** takes all of these:
 
@@ -125,7 +131,8 @@ The rules that look at form, and when:
 | 943110, 943120 | a parameter named like a session | in JSON, not in a link or a form: a link is how session fixation is done, and JSON from another domain needs the app's permission (CORS) |
 
 **unclear** takes 2 customers, session or not, or one who tried 3 times, and an
-app that didn't refuse it. All rules that look at values (SQL, HTML, commands)
+app that didn't refuse it. Where an older gateway sent no evidence, the same
+numbers of visitors make it unclear, and it says why. All rules that look at values (SQL, HTML, commands)
 stop here, however many customers they stopped: `check` can clear them, since
 there the requests are known to be fine.
 
@@ -154,7 +161,7 @@ a path) at paranoia 1, `detect` / `block`:
 | Ordinary requests of other frameworks, no session | 5 | 0 / 0 | 8 / 10 | 2 / 0 |
 | One person retrying; a webhook | 2 | 0 / 0 | 1 / 1 | 1 / 1 |
 | Each attack test alone | 5678 | 0 / 0 | 0 / 0 | 8612 / 8462 |
-| All of a rule's attacks from one customer | 224 | 0 / 0 | 205 / 205 | 949 / 944 |
+| All of a rule's attacks from one customer | 224 | 0 / 0 | 205 / 205 | 931 / 926 |
 | **A customer who repeats one attack** | 2839 | **0 / 0** | 3903 / 3901 | 403 / 330 |
 | 5 customers, each another attack, one page | 129 | 0 / 0 | 191 / 191 | 134 / 134 |
 | 5 customers, the same attack | 177 | 1 / 1 | 279 / 277 | 31 / 22 |
@@ -167,7 +174,11 @@ a path) at paranoia 1, `detect` / `block`:
   98 of the 149 requests `block` refused its people. What isn't: searches, HTML
   posts, messages with commands in them, a file import.
 - **With everyone on the route at once** (but the 5 with the same attack, and
-  those below), the same 4 are likely and nothing else.
+  those below), the same 4 are likely and nothing else. The smaller set in the
+  repository has one more in `detect`, `920420` under `/post`: 4 customers who
+  repeat attacks that paranoia 1 only sees an odd content type in. That's the
+  crowd below again; with all the attacks there, others on the path give it
+  away. The test names it.
 - **At paranoia 4**, no other attack is likely, and 2 of the 4 stay: more rules
   match the same requests.
 - **Letting rules that look at values be likely** finds 5 more groups in the

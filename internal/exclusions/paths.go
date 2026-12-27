@@ -230,6 +230,25 @@ func also(e Exclusion, seen []string, folded map[string]string) []string {
 	return out
 }
 
+// See sets Also to what e covers of the paths seen on a route. For paths that
+// shouldn't have a say in the exclusions, such as a scanner's: Find takes
+// those it's given for the app's.
+func (e *Exclusion) See(seen []string) {
+	folded := Fold(seen)
+	// Folded by themselves: next to a scanner's paths, a name in theirs could
+	// pass for an ID
+	asked := map[string]bool{}
+	for p, prefix := range Fold(e.For) {
+		asked[p], asked[prefix] = true, true
+	}
+	e.Also = nil
+	for _, p := range slices.Compact(slices.Sorted(slices.Values(seen))) {
+		if strings.HasPrefix(p, e.Path) && !asked[p] && !asked[folded[p]] {
+			e.Also = append(e.Also, p)
+		}
+	}
+}
+
 // uncovered leaves out the paths that start with another. They're sorted.
 func uncovered(paths []string) []string {
 	var out []string
