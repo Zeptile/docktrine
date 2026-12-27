@@ -130,7 +130,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Trap: `Admin` is provisioned before the config's apps, so the patch set is read from `caddy.ActiveContext()` at each check.
     - Existing bug, not fixed here: Docktrine accepts a local patch (`LP-0001`) in a route's `patches_off`, but the handler's `Validate` only takes `VP-` IDs, so the gateway refuses the config (seen in a test with `caddy.Load`). A check with one gets a 400 as well.
     - Trap: CI's `image` job can fail in `test-security-try.sh` with "stack: put back … Going back to how it ran before failed too". That's the timing bug PR #231 fixed on `main` (v0.5.3), not the step's change: rerun the job. It goes away once `main` is merged into `milestone/firewall-exceptions`.
-- [ ] **5. Reading requests.** A package that reads a recording or a list into requests: HTTP/2 recordings, forms, uploads, binary bodies, hosts and `--map`, repeats and static files. Secrets are replaced, and a test looks for planted ones in every place a recording can have them. Bounded in size and depth. Recordings from Chrome, Firefox and Playwright of step 1's app. No command yet. [Design](firewall-exceptions.md#secrets-in-a-recording) <!-- step: parallel -->
+- [x] **5. Reading requests.** A package that reads a recording or a list into requests: HTTP/2 recordings, forms, uploads, binary bodies, hosts and `--map`, repeats and static files. Secrets are replaced, and a test looks for planted ones in every place a recording can have them. Bounded in size and depth. Recordings from Chrome, Firefox and Playwright of step 1's app. No command yet. [Design](firewall-exceptions.md#secrets-in-a-recording) <!-- step: parallel -->
+  - **Notes (step 5):**
+    - New package `internal/requests`, not used by anything yet: `Read(file, Options{Hosts, Map})` → `Result`; `ParseMapping` for `--map`; `Write` for `--save`. `Request` marshals to exactly what step 4's `requests` takes (`body_base64` and `protocol` included).
+    - **Step 7:** `Result.Unread` (name and why) are requests that should be checked and weren't: exit code 2, never a pass. Playwright's `recordHar` saves no body for uploads and binary bodies, so any such recording has some.
+    - **Step 7:** `Request.Inexact` (Chrome's binary bodies, not in the JSON) means the result may differ from the real one: say so. `--save` loses the mark.
+    - **Step 7:** print `Elsewhere` (host with port → count): when nothing is kept, it's what to give `--map`. Also `Secrets` and `Cookies`. No requests kept isn't a pass either; the gateway answers 400 to an empty check.
+    - **Step 7:** requests are capped at 8 MB minus 256 KB, counted as `json.Marshal` writes them (`<` is 6 bytes). Send them with that encoder. What's past it is in `Unread`; nothing splits a recording over several checks.
+    - **Step 7:** `Hosts` must be the final hostnames (`{branch}` filled in). A list's request without `Host` gets the first one that isn't a wildcard.
+    - **Step 11:** `Read` tells kinds apart by the first of `log`, `requests` or `[`; an OpenAPI file is `ErrUnknown` for now, YAML too. Add it in `reader.read`; made requests should go through `reader.add`, which cleans and counts.
+    - Replaced path segments become a zero UUID, not `redacted`, so that `exclusions.Fold` sees an ID. Names of secrets are in `names.go`; vague ones (`key`, `code`, `state`) only count when the value looks random.
+    - `--map` doesn't change local addresses inside queries and bodies (`?return_to=http://localhost:5173/`): a rule may trip on those only in the recording.
+    - `lb/labelled/record.mjs` makes the recordings again. Trap: Chrome's network tab needs the full Chromium (`channel: "chromium"`), not Playwright's headless shell; Firefox needs `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`.
 
 ## The two commands
 
