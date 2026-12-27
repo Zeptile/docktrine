@@ -19,8 +19,8 @@ import (
 // the running config's virtual patches, built for the check and thrown
 // away. It always judges as block. No route's config is touched, nothing
 // reaches an app, and no event, ban or count is kept. Rate limits and bans
-// aren't checked. Design: "Checking requests" in
-// docs/plans/firewall-exceptions.md.
+// aren't checked. The endpoint is described in lb/README.md, the
+// command in docs/firewall.md, "Checking before a release".
 
 // WAFCheck is the request.
 type WAFCheck struct {

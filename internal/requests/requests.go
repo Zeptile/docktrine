@@ -1,8 +1,8 @@
 // Package requests reads the requests docktrine waf check gives to a
 // gateway, from a browser's recording (HAR), a list or an API description
 // (OpenAPI 3), and takes out the secrets in them, on the machine the file is
-// on. Design:
-// docs/plans/firewall-exceptions.md, "Checking requests".
+// on. What users are told: "Checking before a release" in
+// docs/firewall.md.
 package requests
 
 import (

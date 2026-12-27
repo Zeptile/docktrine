@@ -4,6 +4,27 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.5.4: Firewall exceptions, found for you (2026-12-27)
+
+### New
+
+- **Suggested exclusions:** `docktrine waf suggest`, the Firewall page's **Suggestions** and MCP tell your app's own requests from attacks, among what the firewall refused, with the reasons and the lines for `docktrine.yaml`. You add them: nothing is ever excluded by itself. [False positives](https://github.com/Zeptile/docktrine/blob/main/docs/firewall.md#false-positives) is the guide.
+- **Check before a release:** `docktrine waf check` runs a browser's recording, a list of requests or an OpenAPI 3 description through the firewall, on your laptop or [in CI](https://github.com/Zeptile/docktrine/blob/main/docs/firewall.md#in-ci). Passwords, tokens and cookies are taken out before anything is sent.
+- **Alert:** `waf-suggestion` opens when a route in `block` refuses what looks like the app's own requests. Put away the ones that aren't, with a reason.
+- **More on events:** how the app answered, how much the visitor used it before, and whether the request had a session.
+
+### Upgrade notes
+
+- No firewall setting changes. Suggestions start with the visitors who come after the load balancer is updated: requests from before can't be judged.
+- `waf check` needs the updated load balancer, and `waf suggest` and `waf check` the new CLI: run `docktrine update`.
+- A new alert can arrive if a route in `block` refuses an app's own requests. It goes to the channels you have.
+
+## v0.5.3: Deploys that were cut off (2026-12-27)
+
+### Fixed
+
+- **Stacks after a restart:** if Docktrine restarted while a deploy was replacing a stack's containers, the next deploy could wait for minutes, fail and leave services down. It now removes what the first one left halfway, and keeps the data in the stack's volumes.
+
 ## v0.5.2: Container security (2026-12-26)
 
 ### New

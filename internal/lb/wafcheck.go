@@ -8,8 +8,8 @@ import (
 )
 
 // Checks: what a route's firewall would answer to requests, asked of the
-// gateway (POST /docktrine/waf/check, lb/docktrine/wafcheck.go). Design:
-// "Checking requests" in docs/plans/firewall-exceptions.md.
+// gateway (POST /docktrine/waf/check, lb/docktrine/wafcheck.go). The
+// endpoint is described in lb/README.md, "Checks".
 
 // The gateway stops a check after 30 seconds, but only looks between two
 // requests, and one can take almost as long.

@@ -9,8 +9,8 @@ import (
 
 // Evidence is what tells a customer from a scanner, on the events of rules
 // and bodies over the limit. Those of rate limits and bans have none, nor
-// those of a patch test. Design: "Evidence" in
-// docs/plans/firewall-exceptions.md.
+// those of a patch test. What each says: "Reading events"
+// in docs/firewall.md.
 type Evidence struct {
 	// How the request was answered once the firewall let it through; 0 when
 	// it was refused
