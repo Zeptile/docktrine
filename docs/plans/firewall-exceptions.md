@@ -260,7 +260,11 @@ The kind is read from the content, not the name.
 The requests go to the gateway and run through a firewall built for the check
 and thrown away, as [patch tests](../firewall.md#virtual-patches) do: the
 rules, patches and version that will really run. The route's own config isn't
-touched, nothing reaches the app, and no event is stored.
+touched, nothing reaches the app, and no event is stored. The gateway's
+endpoint is described in [lb/README.md](../../lb/README.md#the-firewall). It
+judges each request as it would arrive: with its protocol, since some rules
+only apply to HTTP/1.1, and with its binary body as it is. One that Go's server
+would refuse isn't checked, and says so.
 
 - **Settings** are the local `docktrine.yaml`'s, on top of the load balancer's
   default: what the next deploy would run. `--deployed` uses what runs now. It
@@ -316,8 +320,11 @@ can't tell every secret.
 ### Limits
 
 Building the rule set takes a gateway real CPU, so: one check or patch test at
-a time, 1000 requests and 8 MB, a time budget past which the rest is reported
-as not checked (exit code 2), and a busy gateway is waited for, then said.
+a time, 1000 requests and 8 MB as sent, 30 seconds or 10,000 matched rules past
+which the rest is reported as not checked (exit code 2), and a busy gateway is
+waited for, then said. On a laptop, building takes 0.35 s, an ordinary request
+under 1 ms and an 8 KB JSON body 28 ms, so a small gateway can run out of time
+on a large recording.
 A check with only cleaned `GET`s of images and scripts would be wasteful: exact
 repeats, and static files past the first of a kind (one directory, one
 extension, nothing odd in the address), are sent once. A list is sent whole.
