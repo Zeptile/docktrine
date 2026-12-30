@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -5082,6 +5082,40 @@ const docTemplate = `{
                 }
             }
         },
+        "/firewall/check": {
+            "post": {
+                "description": "Runs requests through a firewall built for the check on the gateway and thrown away: the rules, virtual patches and version that really run, always judged as block. Nothing is applied, nothing reaches the app, and neither events nor requests are kept. Give route, or app and env (which needn't be deployed yet, with firewall). firewall is http.firewall as docktrine.yaml has it; without it, what runs now. A request is {name, method, target (raw, encodings and all), headers, body or body_base64, protocol (HTTP/1.1, HTTP/2.0 or HTTP/3.0)}; one without a Host gets the route's. Take secrets out first. At most 1000 requests and 8 MB. passed is true only when every request was checked and none refused; those that couldn't be checked are listed with why. Rate limits, bans, allow and deny aren't checked. 503: the check couldn't run (the load balancer is off, away, too old or busy), which isn't a pass. Needs apps.deploy on the environment, or routes.manage for a route that isn't an app's.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "What a route's firewall would do with requests",
+                "parameters": [
+                    {
+                        "description": "The settings and requests",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFCheckBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFCheckResult"
+                        }
+                    }
+                }
+            }
+        },
         "/firewall/events": {
             "get": {
                 "description": "Newest first, as stored from the gateway (kept for\nlb.Settings.firewall_events). Only the events of routes the\ncaller may see. Each links to its route and to its\nenvironment's logs around it.",
@@ -5605,6 +5639,58 @@ const docTemplate = `{
                         "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/imagescan.Status"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/suggestions": {
+            "get": {
+                "description": "Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), which one launched from the web UI (origin ui) doesn't have yet, a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The firewall exclusions a route may need",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "route",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "App (with env)",
+                        "name": "app",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment (with app)",
+                        "name": "env",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Events from this time on (RFC 3339); the last 7 days if left out",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "List those left alone too",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFSuggestions"
                         }
                     }
                 }
@@ -8712,6 +8798,82 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes/{id}/firewall/put-away": {
+            "post": {
+                "description": "Hides one of the route's suggestions (GET /firewall/suggestions), likely or unclear, and its waf-suggestion alert, for everyone, with the reason. It comes back when it's undone, or by itself once it covers a path it didn't. The firewall doesn't change. Putting it away again replaces the reason. For whoever may deploy the app, or has routes.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Put a firewall suggestion away: not the app's",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The suggestion's rule and path, and why it isn't the app's",
+                        "name": "suggestion",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PutAwayBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.WAFPutAway"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Undoes putting it away, given the same rule and path (put_away in GET /firewall/suggestions). For whoever may put one away.",
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Show a firewall suggestion again",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Its rule",
+                        "name": "rule",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Its path",
+                        "name": "path",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/routes/{id}/rate-limits": {
             "put": {
                 "description": "Replaces the route's rate limits, keeping everything else; []\nremoves them. Each is path (a prefix; none is every path),\nmethods, requests, per (1s to 24h) and mode (off, detect or\nblock), counted per visitor. preset: \"sign-in\" fills in what's\nleft out: POST /login, 10 a minute, block. Works on\nDocktrine's own routes too; not on routes from deploys\n(docktrine.yaml's http.rate_limits sets theirs), nor tcp and\nudp routes. With dry_run, nothing changes: the reply is the\nplan.",
@@ -11568,6 +11730,33 @@ const docTemplate = `{
                 }
             }
         },
+        "database.WAFPutAway": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "places": {
+                    "description": "The paths it covered then, without their IDs",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "put_away_at": {
+                    "type": "string"
+                },
+                "put_away_by": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
+                }
+            }
+        },
         "deploy.BackendReplica": {
             "type": "object",
             "properties": {
@@ -13575,6 +13764,76 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.CheckExclusion": {
+            "type": "object",
+            "properties": {
+                "also": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "joined": {
+                    "description": "It covers all that's under path, asked for or not",
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The path prefix; empty when why says what's in the way",
+                    "type": "string"
+                },
+                "paths": {
+                    "description": "The refused paths, and the others among the requests it would cover",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "why": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.CheckedRequest": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "description": "Why it wasn't checked; empty for a refused one",
+                    "type": "string"
+                },
+                "index": {
+                    "description": "Its place in the requests given, from 0",
+                    "type": "integer"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.MatchedRule"
+                    }
+                },
+                "status": {
+                    "description": "What a visitor would get: 403, or 413 for a body over the limit",
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.ConnectService": {
             "type": "object",
             "properties": {
@@ -14710,6 +14969,38 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.LoggedRule": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.MatchedRule": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                },
+                "rule": {
+                    "description": "0 for a body over the limit",
+                    "type": "integer"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "variable": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.MinimumRequest": {
             "type": "object",
             "properties": {
@@ -14945,6 +15236,24 @@ const docTemplate = `{
                 "force": {
                     "description": "Without knowing that the old primary stopped: what the replica hasn't\ngot is lost",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.PutAwayBody": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "since": {
+                    "description": "As the suggestions were asked for; the last 7 days if left out",
+                    "type": "string"
                 }
             }
         },
@@ -15404,6 +15713,119 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.WAFCheckBody": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "firewall": {
+                    "description": "http.firewall as docktrine.yaml has it, on top of the load balancer's\ndefault: {} is the default alone. Left out, the settings that run now",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.FirewallOptions"
+                        }
+                    ]
+                },
+                "requests": {
+                    "description": "1 to 1000",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/requests.Request"
+                    }
+                },
+                "route": {
+                    "description": "The route, or an app's environment",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.WAFCheckResult": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "deployed": {
+                    "description": "Checked against what runs now, not settings given",
+                    "type": "boolean"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "exclusions": {
+                    "description": "What would let the refused ones through",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CheckExclusion"
+                    }
+                },
+                "firewall": {
+                    "$ref": "#/definitions/lb.Firewall"
+                },
+                "logged": {
+                    "type": "integer"
+                },
+                "logged_rules": {
+                    "description": "Rules that matched requests that weren't refused",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.LoggedRule"
+                    }
+                },
+                "mode": {
+                    "description": "The mode the settings have. The check judges as block in any case",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "passed": {
+                    "description": "Every request was checked, and none refused",
+                    "type": "boolean"
+                },
+                "patch_set": {
+                    "description": "The virtual patches it ran, as GET /firewall/patches has their version",
+                    "type": "string"
+                },
+                "refused": {
+                    "description": "Requests refused; that matched rules without being refused; and that\nweren't checked, which says nothing about them",
+                    "type": "integer"
+                },
+                "requests": {
+                    "description": "The refused requests and those not checked, in order",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.CheckedRequest"
+                    }
+                },
+                "route_id": {
+                    "description": "0 for an environment that isn't deployed yet",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "stopped": {
+                    "description": "Why it stopped before the last request",
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                },
+                "unchecked": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.WAFEventCountView": {
             "type": "object",
             "properties": {
@@ -15502,6 +15924,14 @@ const docTemplate = `{
                 "client": {
                     "type": "string"
                 },
+                "client_ok": {
+                    "description": "The visitor's requests on this route in the last hour, before this\none, that matched nothing and were answered 2xx or 304; at most 1000",
+                    "type": "integer"
+                },
+                "credentials": {
+                    "description": "The request had a cookie or Authorization, never which",
+                    "type": "boolean"
+                },
                 "env": {
                     "type": "string"
                 },
@@ -15552,6 +15982,10 @@ const docTemplate = `{
                 "severity": {
                     "type": "string"
                 },
+                "status": {
+                    "description": "How the request was answered; 0 when the firewall refused it. This and\nthe next two are null when unknown: a rate limit's or a ban's event, or\none from a gateway image before they existed",
+                    "type": "integer"
+                },
                 "time": {
                     "type": "string"
                 },
@@ -15600,6 +16034,89 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.WAFSuggestions": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "An app's route: its exclusions go in docktrine.yaml, not on the route",
+                    "type": "string"
+                },
+                "cut": {
+                    "type": "boolean"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "events": {
+                    "description": "How many events were looked at, and whether there were more, older ones",
+                    "type": "integer"
+                },
+                "exclusions": {
+                    "description": "The exclusions the route has now",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.FirewallExclusion"
+                    }
+                },
+                "left_alone": {
+                    "type": "integer"
+                },
+                "likely": {
+                    "description": "How many there are of each answer",
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "The mode the route runs in now",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "origin": {
+                    "description": "ui for an app launched from the web UI: it has no docktrine.yaml yet,\nand needs one for its exclusions",
+                    "type": "string",
+                    "enum": [
+                        "ui"
+                    ]
+                },
+                "over_limit": {
+                    "description": "Requests with a body over the limit: body_limit is what changes that",
+                    "type": "integer"
+                },
+                "put_away": {
+                    "description": "Put away as not the app's, newest first: neither listed nor counted\nabove, unless they cover a new path since",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.WAFPutAway"
+                    }
+                },
+                "route_id": {
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "suggestions": {
+                    "description": "The likely first, then the unclear; with all, those left alone too (at\nmost 500)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/suggest.Suggestion"
+                    }
+                },
+                "unclear": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "description": "Requests without the evidence, from an older load balancer image",
+                    "type": "integer"
                 }
             }
         },
@@ -17635,6 +18152,12 @@ const docTemplate = `{
                 "client": {
                     "type": "string"
                 },
+                "client_ok": {
+                    "type": "integer"
+                },
+                "credentials": {
+                    "type": "boolean"
+                },
                 "host": {
                     "type": "string"
                 },
@@ -17668,6 +18191,10 @@ const docTemplate = `{
                 },
                 "severity": {
                     "type": "string"
+                },
+                "status": {
+                    "description": "The evidence (lb/docktrine/evidence.go): how the request was answered\n(0: refused), the visitor's requests before it that were ordinary and\nanswered well, and whether it had a cookie or Authorization. Nil when\nunknown: a rate limit's or a ban's event, or an older gateway image.",
+                    "type": "integer"
                 },
                 "time": {
                     "type": "string"
@@ -20070,6 +20597,41 @@ const docTemplate = `{
                 }
             }
         },
+        "requests.Request": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "body_base64": {
+                    "description": "A body that isn't text, instead of Body",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "method": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "description": "HTTP/1.1, HTTP/2.0, HTTP/3.0, or empty when the file doesn't say",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "Raw, encodings and all",
+                    "type": "string"
+                }
+            }
+        },
         "runchecks.Acceptance": {
             "type": "object",
             "properties": {
@@ -20256,6 +20818,113 @@ const docTemplate = `{
                 },
                 "version": {
                     "type": "string"
+                }
+            }
+        },
+        "suggest.Suggestion": {
+            "type": "object",
+            "properties": {
+                "against": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "also": {
+                    "description": "Likely ones: other paths the route has seen that the exclusion covers",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "also_count": {
+                    "type": "integer"
+                },
+                "answer": {
+                    "type": "string",
+                    "enum": [
+                        "likely",
+                        "unclear",
+                        "left_alone"
+                    ]
+                },
+                "customers": {
+                    "description": "Of those the visitors who used the app normally before, and of these\nthe ones with a session (a cookie or Authorization)",
+                    "type": "integer"
+                },
+                "exclusion": {
+                    "description": "Only when it's likely",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.FirewallExclusion"
+                        }
+                    ]
+                },
+                "first": {
+                    "type": "string"
+                },
+                "for": {
+                    "description": "What speaks for it being the app's own, and what against",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "joined": {
+                    "description": "Likely ones: several paths were joined, so it covers everything under\nPath, seen or not",
+                    "type": "boolean"
+                },
+                "last": {
+                    "type": "string"
+                },
+                "message": {
+                    "description": "The rule's own message, not what it matched",
+                    "type": "string"
+                },
+                "methods": {
+                    "description": "These are the customers' alone, when there are any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "path": {
+                    "description": "The path it's about: the exclusion's when it's likely, else what the\nrequests share without their IDs. Empty when they're all over the route",
+                    "type": "string"
+                },
+                "path_count": {
+                    "type": "integer"
+                },
+                "paths": {
+                    "description": "The paths requested, at most 20, and how many there are",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "requests": {
+                    "description": "Everybody's requests, and how many visitors made them",
+                    "type": "integer"
+                },
+                "rule": {
+                    "type": "integer"
+                },
+                "sessions": {
+                    "type": "integer"
+                },
+                "unknown": {
+                    "description": "Requests an older gateway image sent no evidence for: nobody knows\nwhether they were customers'",
+                    "type": "integer"
+                },
+                "variables": {
+                    "description": "What matched: where in the request, never the value",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "visitors": {
+                    "type": "integer"
                 }
             }
         },

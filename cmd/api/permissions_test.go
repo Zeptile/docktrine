@@ -304,6 +304,8 @@ var endpoints = []endpoint{
 	{"GET /api/firewall/events", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's route's"},
 	{"GET /api/firewall/findings", access.AppsView, inside, "own", "own", "own", "each environment's with apps.view on it"},
 	{"GET /api/firewall/events/counts", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's route's"},
+	{"GET /api/firewall/suggestions", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's route's"},
+	{"POST /api/firewall/check", access.AppsDeploy, inside, "no", "own", "own", "routes.manage for a route that isn't an app's"},
 	{"POST /api/routes/test", access.RoutesView, inside, "own", "own", "own", "says that a hidden route matches, not which"},
 	{"GET /api/routes/:id/balancing", access.AppsView, inside, "yes", "yes", "own", ""},
 	{"PATCH /api/routes/:id/balancing", access.AppsDeploy, inside, "no", "yes", "own", ""},
@@ -314,6 +316,8 @@ var endpoints = []endpoint{
 	{"PUT /api/routes/:id/rate-limits", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/routes/:id/firewall/put-away", access.AppsDeploy, inside, "no", "yes", "own", "or routes.manage, which a route that isn't an app's takes"},
+	{"DELETE /api/routes/:id/firewall/put-away", access.AppsDeploy, inside, "no", "yes", "own", "or routes.manage, which a route that isn't an app's takes"},
 	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	// Each alert by its kind: apps.view, routes.view, network.view, else admins
 	{"GET /api/alerts", access.AppsView, inside, "own", "own", "own", "routes.view, network.view, or every permission, by kind"},
@@ -483,6 +487,8 @@ var mcpTools = []struct {
 	{"route_traffic", "GET /api/routes/:id/traffic", `{"id": 1}`},
 	{"firewall_events", "GET /api/firewall/events", `{"route": 1, "since": "2026-12-18T10:00:00Z"}`},
 	{"firewall_events", "GET /api/firewall/events/counts", `{"by": "rule"}`},
+	{"suggest_firewall_exclusions", "GET /api/firewall/suggestions", `{"app": "shop", "env": "production", "all": true}`},
+	{"check_firewall", "POST /api/firewall/check", `{"app": "shop", "env": "production", "requests": [{"name": "a", "method": "GET", "target": "/"}]}`},
 	{"list_firewall_patches", "GET /api/firewall/patches", `{}`},
 	{"list_patch_candidates", "GET /api/firewall/candidates", `{}`},
 	{"list_findings", "GET /api/firewall/findings", `{}`},
@@ -516,6 +522,8 @@ var mcpTools = []struct {
 	{"lift_ban", "DELETE /api/firewall/bans", `{"address": "203.0.113.9"}`},
 	{"add_firewall_exclusion", "POST /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100, "path": "/search", "dry_run": true}`},
 	{"remove_firewall_exclusion", "DELETE /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100}`},
+	{"put_away_firewall_suggestion", "POST /api/routes/:id/firewall/put-away", `{"id": 1, "rule": 911100, "path": "/x", "reason": "a scanner"}`},
+	{"put_away_firewall_suggestion", "DELETE /api/routes/:id/firewall/put-away", `{"id": 1, "rule": 911100, "path": "/x", "undo": true}`},
 	{"delete_route", "DELETE /api/routes/:id", `{"id": 3, "confirm": "nas"}`},
 	{"move_hostname", "POST /api/routes/move", `{"hostname": "nas.example.com", "to": "lb"}`},
 	{"preview_npm_import", "GET /api/lb/import", `{}`},
@@ -572,6 +580,7 @@ func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
 // person, a Docker node with a container of each app, NPM behind a load
 // balancer, and the WireGuard network on (10.88.0.0/24).
 type server struct {
+	lb   *gateway.Manager
 	t    *testing.T
 	app  *fiber.App
 	db   *database.DB
@@ -705,6 +714,7 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	s.lb = m
 	h.SetDatabases(managed.New(db, postgres.New()))
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))

@@ -85,6 +85,9 @@ func newFixture(t *testing.T) *fixture {
 	api.Get("/network/services", record)
 	api.Get("/firewall/events", record)
 	api.Get("/firewall/events/counts", record)
+	api.Get("/firewall/suggestions", record)
+	api.Post("/routes/:id/firewall/put-away", record)
+	api.Delete("/routes/:id/firewall/put-away", record)
 	api.Put("/routes/:id/rate-limits", middleware.Need(access.RoutesManage), record)
 	api.Put("/routes/:id/firewall", middleware.Need(access.RoutesManage), record)
 
@@ -367,6 +370,31 @@ func TestFirewallTools(t *testing.T) {
 	}
 	if f.seen.path != "/api/firewall/events/counts" || f.seen.query != "by=rule&limit=10" {
 		t.Errorf("counts reached %+v", f.seen)
+	}
+	for want, in := range map[string]map[string]any{
+		"route=3&since=2026-12-18T10%3A00%3A00Z": {"route": 3, "since": "2026-12-18T10:00:00Z"},
+		"all=true&app=shop&env=prod":             {"app": "shop", "env": "prod", "all": true},
+	} {
+		if text, isErr := f.callTool(t, f.viewer, "suggest_firewall_exclusions", in); isErr || f.seen.method != "GET" ||
+			f.seen.path != "/api/firewall/suggestions" || f.seen.query != want {
+			t.Errorf("suggestions: %s, reached %+v", text, f.seen)
+		}
+	}
+	for _, bad := range []map[string]any{{}, {"app": "shop"}, {"route": 3, "env": "prod"}, {"route": 3, "app": "shop", "env": "prod"}} {
+		f.seen.path = ""
+		if text, isErr := f.callTool(t, f.viewer, "suggest_firewall_exclusions", bad); !isErr || f.seen.path != "" {
+			t.Errorf("%v: %q, reached %q", bad, text, f.seen.path)
+		}
+	}
+	away := map[string]any{"id": 3, "rule": 911100, "path": "/a b", "reason": "a scanner"}
+	if text, isErr := f.callTool(t, f.deployer, "put_away_firewall_suggestion", away); isErr || f.seen.method != "POST" ||
+		f.seen.path != "/api/routes/3/firewall/put-away" || f.seen.body != `{"path":"/a b","reason":"a scanner","rule":911100}` {
+		t.Errorf("put away: %s, reached %+v", text, f.seen)
+	}
+	away["undo"] = true
+	if text, isErr := f.callTool(t, f.deployer, "put_away_firewall_suggestion", away); isErr || f.seen.method != "DELETE" ||
+		f.seen.path != "/api/routes/3/firewall/put-away" || f.seen.query != "path=%2Fa+b&rule=911100" {
+		t.Errorf("undo: %s, reached %+v", text, f.seen)
 	}
 	f.seen.path = ""
 	if text, isErr := f.callTool(t, f.viewer, "set_route_firewall", map[string]any{"id": 3, "firewall": map[string]any{"mode": "block"}}); !isErr || !strings.Contains(text, "routes.manage") || f.seen.path != "" {

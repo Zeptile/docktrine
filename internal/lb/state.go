@@ -55,6 +55,9 @@ type GatewayState struct {
 	// The image's firewall takes exclusions of a range of rules; older ones
 	// don't say
 	RuleRanges bool `json:"rule_ranges"`
+	// The image checks requests (POST /docktrine/waf/check); older ones
+	// don't say
+	WAFChecks bool `json:"waf_checks"`
 }
 
 // RouteCounters are an HTTP route's, since Since.

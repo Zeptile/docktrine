@@ -230,19 +230,22 @@ func TestDashboardTraffic(t *testing.T) {
 	}
 }
 
-// The firewall's open alerts are items, linked to their events.
+// The firewall's open alerts are items, linked to their events
+// or suggestions.
 func TestWAFAttention(t *testing.T) {
 	alerts := []database.Alert{
 		{Kind: gateway.AlertWAFBlocks, Subject: "web", Message: "The firewall blocked 40 requests"},
 		{Kind: gateway.AlertWAFBlocks, Subject: "gone", Message: "m"},
 		{Kind: gateway.AlertWAFClient, Subject: "2001:db8::1", Message: "on 6 routes"},
 		{Kind: gateway.AlertCertMissing, Subject: "web.example.com"},
+		{Kind: gateway.AlertWAFSuggestion, Subject: "web", Message: "rule 911100"},
 	}
 	got := wafAttention(alerts, []lb.Route{{ID: 3, Name: "web"}})
 	want := []Attention{
 		{"warning", "blocks", "web", "is blocking many more requests than usual", "The firewall blocked 40 requests", "#/firewall?route=3&action=blocked&window=1h"},
 		{"warning", "blocks", "gone", "is blocking many more requests than usual", "m", "#/firewall?action=blocked&window=1h"},
 		{"warning", "waf-client", "2001:db8::1", "sets off the firewall on many routes", "on 6 routes", "#/firewall?client=2001%3Adb8%3A%3A1&window=1h&by=route"},
+		{"warning", "waf-suggestion", "web", "refuses what looks like the app's own requests", "rule 911100", "#/firewall/suggestions?route=3"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("%+v", got)

@@ -193,6 +193,7 @@ func (db *DB) createTables() error {
 		wafEventTables,
 		banTables,
 		wafCandidateTables,
+		wafPutAwayTables,
 		patchSetsTable,
 		localPatchesTable,
 		patchRolloutsTable,
@@ -277,6 +278,11 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall", `TEXT NOT NULL DEFAULT '{"mode":"off"}'`},
 		// How long its events are kept
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
+		// The evidence on events: null when it isn't known, as on those
+		// stored before
+		{"waf_events", "status", "INTEGER"},
+		{"waf_events", "client_ok", "INTEGER"},
+		{"waf_events", "credentials", "BOOLEAN"},
 		// Proxies in front of the gateway: none, as before
 		{"lb_settings", "trusted_proxies", "TEXT NOT NULL DEFAULT '[]'"},
 		// Bans: off, as before

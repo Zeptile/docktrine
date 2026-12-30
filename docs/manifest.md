@@ -148,7 +148,8 @@ default, and so does each field it leaves out.
   hostname other settings by putting it in an environment of its own.
 - The environment's page shows what the route runs and where it comes
   from; the [Firewall page](firewall.md#reading-events) shows its events.
-  Exclusions come from an event's rule ID there.
+  `docktrine waf check` and `docktrine waf suggest` find the
+  [exclusions](firewall.md#false-positives) an app needs, and write them here.
 - A deploy that turns `block` on writes to its log how many requests of
   the last 7 days block mode would have refused, by rule. Try `detect`
   first, then `block` once the log is quiet.

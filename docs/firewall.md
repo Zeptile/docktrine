@@ -54,7 +54,7 @@ Every change is a load balancer config change, like any route change:
 and `lb revert` to go back), and in the audit log.
 
 **Moving to block.** Leave a route in `detect` for a few days of ordinary
-traffic, read its events, and quiet the false positives (below) until what's
+traffic, and add the [exclusions the app needs](#false-positives) until what's
 left is attacks. Events marked `would_block` are the requests `block` would
 refuse. Then set it to `block`: the check before the change (the Firewall
 page's **Check**, `--dry-run`, or the plan's `block_preview` in the API)
@@ -87,7 +87,7 @@ Besides the mode, each route can set, or take from the default:
   in block mode and logged in detect (`--others refuse`), since an attacker
   could pad an exploit past the limit. Either can be changed.
 - **Exclusions** (`waf exclude`, routes only): a rule turned off for the
-  route, or only under a path prefix. See false positives.
+  route, or only under a path prefix. See [False positives](#false-positives).
 
 - **Virtual patches off** (`--patch-off VP-0001`, `--patch-on` to undo;
   routes only): see below.
@@ -314,10 +314,25 @@ path, the rule and its message, what matched (the variable, like
 - `logged`: a rule matched, but not enough to refuse the request (the Core
   Rule Set adds up a score; one low-severity match isn't enough).
 
+Three more fields help tell a customer from a scanner. They're in the
+event's details, `--json`, the API and the MCP tool:
+
+- `status`: how the request was answered, `0` when the firewall refused it.
+- `client_ok`: how many ordinary requests this visitor made on the route in
+  the hour before: ones that matched no rule and got a 2xx or 304. At most
+  1000. The gateway counts in memory, so it starts again when it restarts.
+- `credentials`: whether the request had a cookie or an `Authorization`
+  header. Anyone can send one.
+
+They're `null` when they aren't known: for rate limits and bans, and for
+events from before the gateway had them. An event shows up once its request is
+answered, so one the app takes a minute over is a minute late.
+
 Rule `0` is a body past the limit, with what happened to it (`pass` or
 `refuse`), rule `429` a
 [rate limit](#rate-limits), and rule `403` a visitor who just got
-[banned](#bans). Nothing else of a request (headers, cookies, the body) is kept.
+[banned](#bans). Nothing else of a request (what's in its headers and
+cookies, the body) is kept.
 
 ```sh
 docktrine waf events                             # the newest 50
@@ -435,21 +450,320 @@ Seeing the hold takes `apps.view`; changing it or accepting a risk takes
 ## False positives
 
 The Core Rule Set is generic, so some ordinary requests match: a search box
-that takes SQL-looking text, a CMS that posts HTML, an API whose JSON has
-words like `select` and `union`. To find them, count a route's events by
-rule in detect mode:
+that takes SQL-looking text, a CMS that posts HTML, an API that uses `DELETE`
+or has a field named `sessionId`. The fix is an exclusion: that one rule off,
+under that one path. Two commands find the ones an app needs:
 
-```sh
-docktrine waf events cms.example.com --by rule --since 7d
-docktrine waf events cms.example.com --rule 942100
+| | [`docktrine waf check`](#checking-before-a-release) | [`docktrine waf suggest`](#finding-them) |
+| --- | --- | --- |
+| Looks at | requests you give it: a recording, a list, an API description | what the firewall matched on the live route |
+| When | before a release, on a laptop or in CI | after a deploy, in `detect` or `block` |
+| Knows the requests are fine | yes: you said so | no: it weighs the evidence |
+| Gives | pass or fail, and the exclusions that would make it pass | exclusions to add, with the reasons |
+
+For a new app, use both:
+
+1. Record yourself using the app, and run `waf check`. Add what it finds, and
+   keep the requests for [CI](#in-ci).
+2. Deploy in `detect`, and give it a few days of visitors.
+3. Run `waf suggest`: add the likely ones, and look at the unclear ones.
+4. Deploy in `block`. An [alert](#the-alert) says if it still refuses what
+   looks like the app's own requests.
+
+**Nothing is excluded without you.** If enough traffic could turn a rule off,
+an attacker would send that traffic. And neither command finds everything: a
+request that nobody made and no file has stays unknown.
+
+### Checking before a release
+
+`docktrine waf check` runs requests through the firewall before any visitor
+sends them. Save a recording while you click through the app (the network tab
+of your browser's developer tools, **Save all as HAR**), or have Playwright
+make one (`recordHar`):
+
+```console
+$ docktrine waf check prod --requests checkout.har
+shop/prod, the settings of docktrine.yaml: 2 requests, 1 refused, 0 not checked
+
+Refused (403)   POST /api/bookings
+  943110 Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+    Matched   ARGS_NAMES:json.sessionId
+
+Look at each, add them under prod in docktrine.yaml (--write does), then deploy:
+
+    http:
+      firewall:
+        exclusions:
+          # Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+          - { rule: 943110, path: /api/bookings }
+1 request of 2 refused
 ```
 
-If one rule matches requests you recognise as your own, on one path, turn
-that rule off there, rather than turning the route off or lowering it to
-detect. On the Firewall page, or the route's page, an event has **Allow
-this rule**: choose a path prefix (the event's path, which you can
-shorten) or the whole route, check what changes, then apply it. From the
-CLI:
+`--write` puts the lines in `docktrine.yaml` ([how](#allowing-them)). Then
+check again: a rule can hide another. Only add those of requests that are
+really the app's.
+
+The gateway judges, with the rules, virtual patches and version it really
+runs, in a firewall built for the check and thrown away. Nothing is applied,
+nothing reaches the app and no event is kept.
+
+- **Settings:** those of the local `docktrine.yaml` on the load balancer's
+  default, so what the next deploy would run, also before the first one.
+  `--deployed` checks what runs now, which is what a route that isn't an app's
+  always gets. It judges as `block` even when the route is in `detect` or `off`.
+- **Requests:** a recording (`.har`), a list (`.json`) like the tests of a
+  [virtual patch](#virtual-patches), or an [API description](#an-api-description).
+  `--requests` can be repeated. Only those to the environment's hostnames are
+  checked. For a recording made locally, say what stands for what:
+  `--map localhost:5173=shop.example.com`.
+- **Exit code:** 0 when every request passes, 1 when one is refused, 2 when it
+  couldn't tell: the load balancer is away, busy for over a minute or on an
+  image from before checks, it ran out of time, or a request couldn't be read.
+- **Not checked:** rate limits, bans, `allow` and `deny`, `max_body`, and the app
+  itself.
+- **No exclusion is offered** for a body over the limit or a virtual patch: the
+  answer says which setting is theirs.
+- **Limits:** 1000 requests and 8 MB, 30 seconds. What's past them is reported
+  as not checked. In a recording, repeats and more images or scripts of the same
+  kind are sent once.
+
+It needs `apps.deploy` on the environment, or `routes.manage` for a route that
+isn't an app's. The API is `POST /api/firewall/check`, the MCP tool
+`check_firewall`. If Docktrine's own route has the firewall in `block`, that
+route's `body_limit` applies to the check too: a recording larger than it gets
+a 413.
+
+#### Secrets in a recording
+
+A recording has the session of whoever made it. Before anything leaves your
+machine, the CLI:
+
+- drops `Cookie`, and replaces `Authorization` and headers that look like keys;
+- replaces the values of fields named like a secret (`password`, `token`,
+  `apiKey`, `sessionId`...) in addresses, forms, uploads, JSON, XML and GraphQL;
+- replaces tokens known by their shape, such as JWTs and private keys, anywhere;
+- never sends responses.
+
+It says how many it took out; a rule that only those values would have matched
+isn't found. The server keeps no requests: the audit log has their number.
+Names can't tell every secret, so look through a file saved with `--save`
+before you commit it.
+
+What can't be read isn't sent, and makes the exit code a 2. Uploads and binary
+bodies depend on the browser: Firefox saves them exactly, Chrome changes some
+bytes (they're checked, and marked), and Playwright leaves them out, so use
+Firefox for those.
+
+#### An API description
+
+An app with an OpenAPI 3 file, JSON or YAML, needs no recording:
+
+```sh
+docktrine waf check prod --requests openapi.yaml --from https://shop.example.com
+```
+
+Every operation gets a request with the examples in the file, or made-up values
+of the right type. That finds the methods, content types and names the firewall
+refuses. It doesn't find what trips on what people write: record that.
+
+- **`--from`** is the site that calls the API. Browsers send it as `Origin` and
+  `Referer`, and some rules look at those. Leave it out for an API that only
+  programs call.
+- **More than one request** is made for an operation with several content types,
+  examples or ways to write its body (`oneOf`, `anyOf`; deeper in a body, the
+  first is taken).
+- **IDs in a path** are made up even when the file has an example that doesn't
+  look like one, so that an exclusion covers `/classes/` and not just
+  `/classes/yoga`. The example is checked too.
+- **Where:** the first of the file's `servers` that is one of the environment's
+  hostnames. One without a host is at the first hostname. For another, such as
+  `http://localhost:3000`, use `--map localhost:3000=api.example.com`.
+- **References** are followed inside the file only. An operation that needs
+  another file, or whose schema can't end, is listed as not checked, and the
+  exit code is 2: bundle the files into one first.
+- **Large ones:** an API with over 1000 operations doesn't fit in one check, so
+  it never passes whole. A body with over 500 values is made without some of
+  its optional ones, and the check says so.
+
+Swagger 2 isn't read: convert it to OpenAPI 3 first.
+
+#### In CI
+
+Keep the requests in the repository, and check them before each deploy. An API
+description that's there already can be given as it is. `--save` writes a
+recording as a list, without the secrets it found:
+
+```sh
+docktrine waf check prod --requests checkout.har --save tests/firewall.json
+```
+
+With GitHub Actions, and an [API key](access.md#approving-what-a-key-does)
+that may deploy the app:
+
+```yaml
+name: Firewall
+on: pull_request
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      DOCKTRINE_API_URL: https://docktrine.example.com
+      DOCKTRINE_API_KEY: ${{ secrets.DOCKTRINE_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL "$DOCKTRINE_API_URL/cli.sh" | sh
+      - run: docktrine waf check prod --requests tests/firewall.json
+```
+
+Any exit code but 0 fails the job, so a gateway that's away isn't taken for a
+pass. To go on when it couldn't tell, accept a 2 and nothing else:
+
+```sh
+docktrine waf check prod --requests tests/firewall.json || [ $? -eq 2 ]
+```
+
+### Finding them
+
+`docktrine waf suggest` looks at what the firewall refused over the last 7
+days (in `detect`, what it would have) and tells the app's own requests from
+the rest:
+
+```console
+$ docktrine waf suggest prod
+shop/prod, block, since 2026-12-20 09:00: 1 suggestion, 0 unclear, 14 left alone
+
+943110 under /api/bookings   likely the app's own   15 requests, 4 visitors
+  Possible Session Fixation Attack: SessionID Parameter Name with Off-Domain Referer
+  Matched   ARGS_NAMES:json.sessionId
+  For       4 visitors used the app normally before, 4 with a session
+            the rule looks at the request's form, not at what's in it
+  Against   nothing
+...
+```
+
+It ends with the lines to add, as `check` does, and `--write` adds those of the
+likely ones. It also says which exclusions are deployed but missing in your
+file, since the next deploy would take them away.
+
+In the web UI, they're on the Firewall page under **Suggestions**, for every
+route you can see, and on an environment's **Firewall** tab. The number on the
+tab is how many are likely.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-suggestions-dark.png">
+  <img src="assets/screenshots/firewall-suggestions-light.png" alt="The Firewall page's Suggestions: rules that are likely the apps' own requests, unclear ones, and one put away as not ours, each with its path, route, requests and visitors">
+</picture>
+
+Open one for its reasons, what it matched and its events. For an app, copy the
+lines into its `docktrine.yaml`, then deploy; the environment's tab has those of
+all likely ones together. An app launched from the web UI has no
+`docktrine.yaml`, and needs [one](manifest.md) for this. For another route,
+**Allow this rule** opens filled in: check it, then apply.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-suggestion-dark.png">
+  <img src="assets/screenshots/firewall-suggestion-light.png" alt="A likely suggestion opened: 15 requests of 4 visitors who used the app before, why it's likely, what it matched, and the lines for docktrine.yaml">
+</picture>
+
+Who can see a route's events can see its suggestions. The MCP tool is
+`suggest_firewall_exclusions`.
+
+#### How it decides
+
+Events are grouped by rule and path, and each group gets an answer with its
+reasons. A **customer** here is a visitor who made at least 3 ordinary requests
+before the refused one, and doesn't try many paths or anything that only
+scanners send.
+
+- **likely**: the app's own. At least 3 customers with a session ran into it,
+  the app didn't turn most of them down, and no rule that isn't likely too
+  matched the same requests. Only rules about a request's form can be likely: its method (911100),
+  its content type (920420), or a JSON field named like a session (943110,
+  943120).
+- **unclear**: 2 customers ran into it, or one who tried 3 times, but something
+  is missing. Rules that look at what's in a request (SQL, HTML, commands)
+  always end here, since a customer's search and an attack look alike. Look at
+  its events, and add the exclusion by hand if the requests are yours, or
+  record them for `waf check`.
+- **left alone**: nothing says it's the app's. `--all` lists them.
+
+Never suggested, whoever ran into it: what no app's own request has (a scanner's
+User-Agent, backups, `.env`, system files such as `/etc/passwd`, Shellshock,
+Log4Shell), virtual patches, rate limits, bans, bodies over the limit, and a
+rule for the whole route. If a customer's text does name a system file, `waf
+check` offers that exclusion, as it knows the request is fine.
+
+The path is the narrowest that covers the requests: it stops before an ID
+(`/api/bookings/8f3a` and `/api/bookings/77b0` make `/api/bookings/`), and other
+paths are only joined when there are more than 5 side by side.
+
+**It can be wrong.** Everything it weighs comes from the visitor's side, so
+several visitors who take care to behave like customers are taken for
+customers. What they can gain is small: a method, a content type or a name let
+through under one path, once you add it. Every rule that looks for an attack
+stays on there. In [tests](../lb/labelled/README.md#results) with the Core Rule
+Set's own attacks, no attacker working alone was ever `likely`.
+
+Judging needs the [evidence](#reading-events) a current load balancer image
+sends. Requests from an older one are counted apart and never `likely`: after an
+update, suggestions follow once visitors come back.
+
+#### Not ours
+
+When a suggestion isn't your app's, put it away. That hides it for everyone,
+with your name and reason:
+
+```sh
+docktrine waf put-away prod 911100:/api/import --reason "a scanner"
+docktrine waf suggest prod --all                    # lists what was put away, too
+docktrine waf put-away prod 911100:/api/import --undo
+```
+
+In the web UI it's **Not ours…** in an open suggestion. What was put away is
+listed under the others, with **Undo**. The MCP tool is
+`put_away_firewall_suggestion`.
+
+The firewall doesn't change: it keeps refusing those requests. The suggestion
+comes back by itself only if it covers a new path; another ID in the same path
+isn't one. Putting one away takes `apps.deploy` on the app's environment, or
+`routes.manage`.
+
+#### The alert
+
+In `block`, a likely suggestion means visitors are being refused now, so it
+opens a `waf-suggestion` [alert](alerts.md), one per route, with the rules and
+paths and never what matched. It resolves when nothing likely is left: the
+exclusion is deployed, the suggestion is put away, or its events are over 7
+days old. Whoever sees the route's events sees it. On the dashboard, it links
+to the route's suggestions.
+
+- It's looked for every 10 minutes, and within a minute after a deploy or
+  putting one away.
+- **It doesn't catch everything.** A search box that `block` refuses is never
+  `likely`, so it opens none. Look at the unclear ones before you turn on
+  `block`.
+- With 100,000 events, a look takes about 3 seconds and up to 100 MB of
+  memory on a laptop. Routes without new events, or that no visitor with a
+  session was refused on, take milliseconds.
+
+### Allowing them
+
+**An app's route** takes its exclusions from its `docktrine.yaml`
+(`http.firewall.exclusions`, see [The firewall](manifest.md#the-firewall)),
+applied on the next deploy. `waf check` and `waf suggest` print the lines, and
+with `--write` they put them there:
+
+- Only lines are added: comments, order and quoting stay as they are. Each gets
+  a comment with the rule's message, never what matched.
+- Where it can't be sure to change nothing else (YAML anchors, a one-line
+  `{ }`), it prints the lines instead and says why.
+- Only the environment you named changes. It names the file's others that don't
+  have the exclusion.
+
+**Any other route:** on the Firewall page, or the route's page, an event has
+**Allow this rule**: choose a path prefix (the event's path, which you can
+shorten) or the whole route, check what changes, then apply it. From the CLI
+(`waf suggest` prints these lines, too):
 
 ```sh
 docktrine waf exclude cms.example.com 942100:/search --dry-run
@@ -458,16 +772,21 @@ docktrine waf exclusions cms.example.com                  # the rules it turned 
 docktrine waf exclude cms.example.com 942100:/search --remove   # put it back
 ```
 
-A rule without a path (`942100`) is off for the whole route; a path is a
-prefix, so `/search` covers `/search/files` too. The route's page lists
-its exclusions, by rule or by path; the × beside one puts the rule back.
-Like any route change, each one is a
-load balancer config change: in its history (`docktrine lb history`), the
-audit log, and undone by removing it or reverting the config. Keep
-exclusions narrow: each one is a hole an attacker can use on that path.
-An app's route takes its exclusions from its `docktrine.yaml` instead
-(`http.firewall.exclusions`, see [The firewall](manifest.md#the-firewall)),
-applied on the next deploy.
+The route's page lists its exclusions, by rule or by path; the × beside one
+puts the rule back. Like any route change, each one is a load balancer config
+change: in its history (`docktrine lb history`), the audit log, and undone by
+removing it or reverting the config.
+
+Keep exclusions narrow: each one is a hole an attacker can use on that path. A
+rule without a path (`942100`) is off for the whole route; a path is a prefix,
+so `/search` covers `/search/files` and `/searches` too.
+
+To look for yourself, count a route's events by rule:
+
+```sh
+docktrine waf events cms.example.com --by rule --since 7d
+docktrine waf events cms.example.com --rule 942100
+```
 
 Other ways out:
 

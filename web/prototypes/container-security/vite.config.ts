@@ -1,4 +1,4 @@
-// The product's own app, with mock.ts in place of its API. A browser session
+// The product's own app, with mock.ts and firewall.ts in place of its API. A browser session
 // has data of its own: the cookie "mock" names it, "view" the situation.
 import { defineConfig, type Plugin } from "vite";
 import { createReadStream, existsSync } from "fs";
@@ -22,7 +22,7 @@ const api = (): Plugin => ({
       const cookies = Object.fromEntries((req.headers.cookie ?? "").split("; ").map((c) => c.split("=")));
       const key = `${cookies.mock ?? ""} ${cookies.view ?? ""}`;
       try {
-        if (!sessions.has(key)) sessions.set(key, ((await server.ssrLoadModule("/prototypes/container-security/mock.ts")) as typeof import("./mock")).mock(cookies.view ?? ""));
+        if (!sessions.has(key)) sessions.set(key, ((await server.ssrLoadModule("/prototypes/container-security/firewall.ts")) as typeof import("./mock")).mock(cookies.view ?? ""));
         let text = "";
         for await (const part of req) text += part;
         const url = new URL(req.url ?? "/", "http://mock");
