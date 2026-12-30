@@ -85,6 +85,9 @@ in
       createHome = true;
       useDefaultShell = true;
       description = "Docktrine";
+      # Docktrine signs in often. Without this, each time starts and stops the
+      # user's service manager, and a switch that meets one stopping fails.
+      linger = true;
     };
     users.groups.docktrine = { };
 

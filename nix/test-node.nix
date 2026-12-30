@@ -91,6 +91,9 @@ in
         # How Docker's client, and so Docktrine, talks over SSH
         gateway.succeed(ssh + "docker system dial-stdio </dev/null")
 
+    with subtest("Its service manager doesn't stop with its sessions"):
+        node.succeed("loginctl show-user docktrine -p Linger | grep -x Linger=yes")
+
     with subtest("After a switch, SSH is only open where its owner left it"):
         node.succeed("/run/current-system/specialisation/closed/bin/switch-to-configuration test")
         gateway.fail(ssh.replace("ssh ", "ssh -o ConnectTimeout=3 ", 1) + "true")

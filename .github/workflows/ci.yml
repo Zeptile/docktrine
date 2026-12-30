@@ -63,6 +63,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Join a NixOS node
         run: |
+          # Nix's build users open it, not root
+          sudo chmod 666 /dev/kvm
           docker run --rm --device /dev/kvm -v "$PWD:/work:ro" \
             -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false\nsystem-features = kvm nixos-test' \
             nixos/nix:2.36.1 nix build path:/work#checks.x86_64-linux.node --no-update-lock-file --no-link -L
