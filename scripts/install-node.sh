@@ -224,7 +224,10 @@ fetch_join() {
 		joined="$(field joined)"
 		if [ -n "$joined" ] && grep -qsF "$(field public_key)" "$(user_home)/.ssh/authorized_keys" 2>/dev/null; then
 			ok "This machine already joined Docktrine as $BOLD$joined$RESET."
-			[ "$WITH_GVISOR" = 1 ] && install_gvisor
+			if [ "$WITH_GVISOR" = 1 ]; then
+				check_nixos
+				install_gvisor
+			fi
 			exit 0
 		fi
 		case "$HTTP_STATUS" in
