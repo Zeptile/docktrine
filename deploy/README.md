@@ -221,6 +221,50 @@ at an address the node can't see (VPN, jump host).
 
 `docktrine nodes join [name]` prints the same command.
 
+### NixOS
+
+NixOS is set up from its configuration, so there a module does what the
+script does elsewhere: Docker, SSH, the `docktrine` user and, if you want it,
+gVisor. In the machine's flake:
+
+```nix
+{
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+  inputs.docktrine.url = "github:Zeptile/docktrine";
+
+  outputs = { nixpkgs, docktrine, ... }: {
+    nixosConfigurations.n1 = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        docktrine.nixosModules.node
+        {
+          services.docktrine.node.enable = true;
+          # services.docktrine.node.gvisor.enable = true;
+        }
+      ];
+    };
+  };
+}
+```
+
+Run `nixos-rebuild switch`, then the command from **Add node**, as on any
+other machine. The script finds the module and only joins: it adds
+Docktrine's SSH key, starts the WireGuard agent if the network is on, and
+connects. Without the module it says what to add, and changes nothing.
+
+- **Later switches** leave the join alone: the key is in
+  `/home/docktrine/.ssh`, and the agent and the ingress are containers.
+- **Firewall.** NixOS opens SSH to everyone by default. On the WireGuard
+  network the node doesn't need that: with
+  `services.openssh.openFirewall = false;` the module keeps SSH open in the
+  tunnel. Keep a way in of your own.
+- **gVisor** is the release the script pins. `--with-gvisor` only checks that
+  it runs. `nix flake update docktrine` brings newer ones.
+- **Node checks:** AppArmor stays a warning, as Docker on NixOS doesn't put
+  containers under it. The kernel's age and whether an update waits for a
+  reboot show as unknown.
+- Only nodes: the gateway's installer doesn't support NixOS.
+
 ### gVisor
 
 For apps that should [run in gVisor](../docs/manifest.md#running-in-gvisor),

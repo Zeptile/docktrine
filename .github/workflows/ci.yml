@@ -55,6 +55,18 @@ jobs:
       - name: How the updater reads releases and removes old images
         run: scripts/test-updater.sh
 
+  # The NixOS module for nodes, and joining with it, in VMs
+  nixos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Join a NixOS node
+        run: |
+          docker run --rm --device /dev/kvm -v "$PWD:/work:ro" \
+            -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false\nsystem-features = kvm nixos-test' \
+            nixos/nix:2.36.1 nix build path:/work#checks.x86_64-linux.node --no-update-lock-file --no-link -L
+
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell
   install-cli:

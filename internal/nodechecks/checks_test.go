@@ -276,3 +276,24 @@ func TestSilentNodeIsUnknown(t *testing.T) {
 		}
 	}
 }
+
+func TestNixOSFixes(t *testing.T) {
+	f, s, _ := good()
+	f.Options, f.Label, f.Warnings = nil, "", []string{"API is accessible on http://0.0.0.0:2375"}
+	for _, os := range []string{"Ubuntu 24.04.3 LTS", "NixOS 26.11 (Zokor)"} {
+		f.OS = os
+		seen := 0
+		for _, c := range table.judge(f, &s, nil, now) {
+			if nixosFixes[c.ID] == "" {
+				continue
+			}
+			seen++
+			if got, want := c.Fix == nixosFixes[c.ID], strings.HasPrefix(os, "NixOS"); got != want {
+				t.Errorf("%s, %s: %q", os, c.ID, c.Fix)
+			}
+		}
+		if seen != len(nixosFixes) {
+			t.Errorf("%s: %d checks", os, seen)
+		}
+	}
+}

@@ -533,7 +533,8 @@ containers don't start fails as usual, and says that gVisor may be why. Use
 already: `docktrine security try shop production default --sandbox gvisor`.
 
 - **The node needs gVisor:** `sudo bash install-node.sh --with-gvisor` on it
-  ([Add nodes](../deploy/README.md#gvisor)). A deploy to a node without it is
+  ([Add nodes](../deploy/README.md#gvisor)), or the module's option on
+  [NixOS](../deploy/README.md#nixos). A deploy to a node without it is
   refused, the preflight checks say so before, and
   [replicas](#replicas) are only placed on nodes that have it.
 - **In compose apps** it's for every service, or for some with `services`.

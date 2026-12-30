@@ -1,0 +1,102 @@
+# What a Docktrine node needs of NixOS: Docker, SSH, the user Docktrine signs
+# in as and, if asked, gVisor. scripts/install-node.sh sets these up itself on
+# other distributions. Here it finds /etc/docktrine/nixos-node, leaves them
+# alone, and only joins the machine to a Docktrine server.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.services.docktrine.node;
+
+  # gVisor's release and checksums are pinned in the installer, for every node
+  installer = builtins.readFile ../scripts/install-node.sh;
+  pinned =
+    name:
+    let
+      line = lib.findFirst (lib.hasPrefix "${name}=\"") null (lib.splitString "\n" installer);
+    in
+    if line == null then
+      throw "scripts/install-node.sh has no ${name}"
+    else
+      lib.removeSuffix "\"" (lib.removePrefix "${name}=\"" line);
+
+  arch = pkgs.stdenv.hostPlatform.uname.processor;
+  gvisorVersion = pinned "GVISOR_VERSION";
+  gvisor = pkgs.stdenvNoCC.mkDerivation {
+    pname = "gvisor-release";
+    version = gvisorVersion;
+    src = pkgs.fetchurl {
+      url = "https://storage.googleapis.com/gvisor/releases/release/${gvisorVersion}/${arch}/gvisor.tar.zstd";
+      sha512 = pinned "GVISOR_SHA512_${arch}";
+    };
+    nativeBuildInputs = [ pkgs.zstd ];
+    # As released: the files find each other by where they are
+    dontUnpack = true;
+    dontFixup = true;
+    installPhase = ''
+      mkdir -p $out
+      zstd -dcq $src | tar -xf - --no-same-owner -C $out
+    '';
+  };
+in
+{
+  options.services.docktrine.node = {
+    enable = lib.mkEnableOption "what this machine needs to be a Docktrine node. Then join it with the command from Nodes > Add node";
+
+    gvisor.enable = lib.mkEnableOption "gVisor, for apps with `sandbox: gvisor`";
+  };
+
+  config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion =
+          !cfg.gvisor.enable
+          || lib.elem arch [
+            "x86_64"
+            "aarch64"
+          ];
+        message = "services.docktrine.node.gvisor: gVisor doesn't run on ${arch}.";
+      }
+      {
+        assertion = config.services.openssh.authorizedKeysInHomedir;
+        message = "services.docktrine.node: joining puts Docktrine's key in the user's ~/.ssh/authorized_keys, so services.openssh.authorizedKeysInHomedir can't be false.";
+      }
+    ];
+
+    virtualisation.docker = {
+      enable = true;
+      daemon.settings = lib.mkIf cfg.gvisor.enable {
+        runtimes.runsc.path = "${gvisor}/runsc";
+      };
+    };
+
+    services.openssh.enable = true;
+
+    # The name is Docktrine's (JoinSSHUser). In the docker group, which can do
+    # anything root can.
+    users.users.docktrine = {
+      isSystemUser = true;
+      group = "docktrine";
+      extraGroups = [ "docker" ];
+      home = "/home/docktrine";
+      createHome = true;
+      useDefaultShell = true;
+      description = "Docktrine";
+    };
+    users.groups.docktrine = { };
+
+    # On Docktrine's WireGuard network, SSH comes through the tunnel: this
+    # keeps it open there with services.openssh.openFirewall off
+    networking.firewall.interfaces.wg0.allowedTCPPorts = config.services.openssh.ports;
+
+    # The agent runs in a container, which can't load it
+    boot.kernelModules = [ "wireguard" ];
+
+    # Read by scripts/install-node.sh
+    environment.etc."docktrine/nixos-node".text =
+      "gvisor=${lib.optionalString cfg.gvisor.enable gvisorVersion}\n";
+  };
+}
