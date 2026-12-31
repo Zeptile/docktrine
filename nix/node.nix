@@ -46,6 +46,17 @@ in
   options.services.docktrine.node = {
     enable = lib.mkEnableOption "what this machine needs to be a Docktrine node. Then join it with the command from Nodes > Add node";
 
+    publicKey = lib.mkOption {
+      type = lib.types.nullOr lib.types.singleLineStr;
+      default = null;
+      example = "ssh-ed25519 AAAA... docktrine";
+      description = ''
+        Docktrine's SSH public key (data/ssh/id_ed25519.pub on the gateway).
+        Only needed where sshd ignores ~/.ssh/authorized_keys, which is where
+        joining puts it (services.openssh.authorizedKeysInHomedir = false).
+      '';
+    };
+
     gvisor.enable = lib.mkEnableOption "gVisor, for apps with `sandbox: gvisor`";
   };
 
@@ -61,8 +72,8 @@ in
         message = "services.docktrine.node.gvisor: gVisor doesn't run on ${arch}.";
       }
       {
-        assertion = config.services.openssh.authorizedKeysInHomedir;
-        message = "services.docktrine.node: joining puts Docktrine's key in the user's ~/.ssh/authorized_keys, so services.openssh.authorizedKeysInHomedir can't be false.";
+        assertion = config.services.openssh.authorizedKeysInHomedir || cfg.publicKey != null;
+        message = "services.docktrine.node: joining puts Docktrine's key in the user's ~/.ssh/authorized_keys, which services.openssh.authorizedKeysInHomedir = false ignores. Set services.docktrine.node.publicKey to that key too.";
       }
     ];
 
@@ -88,6 +99,7 @@ in
       # Docktrine signs in often. Without this, each time starts and stops the
       # user's service manager, and a switch that meets one stopping fails.
       linger = true;
+      openssh.authorizedKeys.keys = lib.optional (cfg.publicKey != null) cfg.publicKey;
     };
     users.groups.docktrine = { };
 

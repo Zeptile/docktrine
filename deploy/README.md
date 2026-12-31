@@ -258,6 +258,10 @@ connects. Without the module it says what to add, and changes nothing.
   network the node doesn't need that: with
   `services.openssh.openFirewall = false;` the module keeps SSH open in the
   tunnel. Keep a way in of your own.
+- **Keys outside home directories.** With
+  `services.openssh.authorizedKeysInHomedir = false;` sshd ignores the key the
+  join adds. Set `services.docktrine.node.publicKey` to Docktrine's key
+  (`data/ssh/id_ed25519.pub` on the gateway) before joining.
 - **gVisor** is the release the script pins. `--with-gvisor` only checks that
   it runs. `nix flake update docktrine` brings newer ones.
 - **Node checks:** AppArmor stays a warning, as Docker on NixOS doesn't put
