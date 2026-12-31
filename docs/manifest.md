@@ -108,7 +108,7 @@ WireGuard network whose owner may connect to the environment (the
 ```
 
 - To everyone else the hostname looks unknown, over HTTP/1.1, 2 and 3:
-  the same "middle of nowhere" 404 page (or closed connection) as a name with no
+  the same plain 404 page (or closed connection) as a name with no
   route. The name and its certificate stay public.
 - Devices find it through the network's DNS, which answers it with the
   gateway's address on the network. Wildcard hostnames aren't in that DNS.

@@ -68,7 +68,49 @@
             {
               "handle": [
                 {
-                  "body": "You've reached the middle of nowhere. Population: you.\n",
+                  "defaults": [
+                    "You've reached the middle of nowhere. Population: you.\n"
+                  ],
+                  "destinations": [
+                    "{unknown_host_page}"
+                  ],
+                  "handler": "map",
+                  "mappings": [
+                    {
+                      "input_regexp": "^[012]",
+                      "outputs": [
+                        "You've reached the middle of nowhere. Population: you.\n"
+                      ]
+                    },
+                    {
+                      "input_regexp": "^[345]",
+                      "outputs": [
+                        "Nothing to see here. Literally.\n"
+                      ]
+                    },
+                    {
+                      "input_regexp": "^[678]",
+                      "outputs": [
+                        "You weren't supposed to find this. Luckily, there's nothing to find.\n"
+                      ]
+                    },
+                    {
+                      "input_regexp": "^[9ab]",
+                      "outputs": [
+                        "This page is on a break. It never started.\n"
+                      ]
+                    },
+                    {
+                      "input_regexp": "^[cdef]",
+                      "outputs": [
+                        "Congratulations, you've found nothing. Few look this hard.\n"
+                      ]
+                    }
+                  ],
+                  "source": "{http.request.uuid}"
+                },
+                {
+                  "body": "{unknown_host_page}",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
