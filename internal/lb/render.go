@@ -27,7 +27,7 @@ const UnknownHostName = "unknown.docktrine.invalid"
 
 // UnknownHostBody is the page they get. It says nothing about what runs
 // here: anyone who scans the address sees it.
-const UnknownHostBody = "Oops, seems like you've reached the wrong place\n"
+const UnknownHostBody = "You've reached the middle of nowhere. Population: you.\n"
 
 // RouteHeader is set on every proxied request, so a backend (and anyone
 // reading its logs) can tell which route sent it.

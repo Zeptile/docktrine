@@ -141,7 +141,7 @@
             {
               "handle": [
                 {
-                  "body": "Oops, seems like you've reached the wrong place\n",
+                  "body": "You've reached the middle of nowhere. Population: you.\n",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
@@ -854,7 +854,7 @@
             {
               "handle": [
                 {
-                  "body": "Oops, seems like you've reached the wrong place\n",
+                  "body": "You've reached the middle of nowhere. Population: you.\n",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
