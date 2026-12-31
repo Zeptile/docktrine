@@ -58,9 +58,10 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `database-disk` | The disk of a managed database is [full within 14 days](databases.md#monitoring), at the rate everything on it grew in the last week. Critical within 3 days. The days can be changed for each database | warning or critical |
 | `database-connections` | 80% of a managed database's connections are taken, twice in a row a minute apart. Resolves some way under it. The share can be changed for each database | warning |
 | `database-fence` | A replica of a managed database was [promoted by force](databases.md#promoting-a-replica), and the old primary hasn't been seen stopped: apps on its own node may still write to it. Resolves once its node answers and it's stopped | critical |
+| `docktrine-update` | Docktrine is [about to be updated](../deploy/README.md#automatic-updates), a minute before it stops, and again when it was updated, or the update failed or was rolled back (a warning) | info or warning |
 | `audit-chain` | The [audit log](access.md#integrity) was changed outside Docktrine. Checked every hour | critical |
 
-- The first four are **events**: they happened once, so they're sent and
+- The first four and `docktrine-update` are **events**: they happened once, so they're sent and
   listed (`docktrine alerts --resolved`), but never open.
 - For a channel that only hears what's urgent, choose `critical`. One for
   security could take `new-admin`, `new-key`,

@@ -2528,6 +2528,13 @@ export interface SelfUpdate {
   check_error?: string;
 }
 
+// Whether an update is about to stop Docktrine, for everyone signed in
+export interface SystemNotice {
+  updating: boolean;
+  message?: string;
+  stops_at?: string;
+}
+
 // What changed in one release, from CHANGELOG.md
 export interface ReleaseNotes {
   version: string;
@@ -2916,6 +2923,7 @@ export const api = {
   version: (): Promise<{ version: string; commit: string; date?: string; min_cli: string }> => request("/version"),
   changelog: (): Promise<Changelog> => request("/changelog"),
   selfUpdate: {
+    notice: (): Promise<SystemNotice> => request("/system/notice"),
     get: (): Promise<SelfUpdate> => request("/system/update"),
     now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),
     check: (): Promise<SelfUpdate> => request("/system/update/check", { method: "POST" }),

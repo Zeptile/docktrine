@@ -25,6 +25,7 @@
   import Firewall from "./lib/components/Firewall.svelte";
   import Header from "./lib/components/Header.svelte";
   import ViewingAs from "$lib/components/ViewingAs.svelte";
+  import UpdateNotice from "$lib/components/UpdateNotice.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import ConfirmIdentity from "./lib/components/account/ConfirmIdentity.svelte";
@@ -218,6 +219,7 @@
 
   <!-- Beside the sidebar: as wide as it is, icons or names (Sidebar) -->
   <div class="md:pl-[4.5rem] {$folded ? '' : 'xl:pl-60'}">
+  <UpdateNotice />
   {#if $me.viewing_as}<ViewingAs view={$me.viewing_as} />{/if}
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
     {#if $me.via === "key" && !$me.user && !$me.viewing_as}

@@ -6,6 +6,7 @@
 //
 //	settings.json  written by the installer: whether nightly updates are on
 //	status.json    written by the updater: what its last run did
+//	announced      written here: the last status everyone was told about
 //	request        written here: update now (a path unit watches for it)
 package selfupdate
 
@@ -44,6 +45,8 @@ type Status struct {
 	Message string `json:"message"`
 	Version string `json:"version"`
 	By      string `json:"by"`
+	// While updating, once it's certain: when Docktrine will be stopped
+	StopsAt *time.Time `json:"stops_at,omitempty"`
 }
 
 // Overview is everything the UI shows about updating Docktrine.
@@ -77,6 +80,9 @@ type Service struct {
 	releases []string
 	checked  time.Time
 	checkErr error
+
+	// The last news Announce passed on, as in updates/announced
+	announced string
 
 	notesMu sync.Mutex
 	notes   notes

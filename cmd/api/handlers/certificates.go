@@ -128,7 +128,7 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description servers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)
 // @Description its owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
 // @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
-// @Description or second-factor-removed,
+// @Description docktrine-update or second-factor-removed,
 // @Description is only shown to admins. An event happened once and is never open.
 // @Tags alerts
 // @Produce json

@@ -387,6 +387,19 @@ waits for running deploys and backups, backs up `data/` and `.env` first,
 and goes back to the old release by itself if the new one isn't healthy.
 Major releases always wait for you.
 
+Everyone hears of an update a minute before Docktrine stops, however it was
+started: a banner in the UI, and the `docktrine-update` [alert](../docs/alerts.md)
+to your channels. Another message says how it ended.
+
+To update at another time, in your own time zone, add a drop-in, which upgrades
+leave alone (`sudo systemctl edit docktrine-update.timer`):
+
+```ini
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 03:00 America/New_York
+```
+
 Admins see the running release and any update on the dashboard, with an
 **Update now** button, whether nightly updates are on or not. It runs from
 `docktrine-update.timer` and `docktrine-update.service` on the host (or
