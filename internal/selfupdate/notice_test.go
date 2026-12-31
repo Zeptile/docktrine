@@ -69,7 +69,12 @@ func TestNoticeAndAnnounce(t *testing.T) {
 	}
 
 	// The new release, after the restart
+	before := s.Notice(now).StartedAt
+	time.Sleep(time.Millisecond)
 	s = New(data, "v0.5.5")
+	if at := s.Notice(now).StartedAt; before.IsZero() || !at.After(before) {
+		t.Errorf("started at %v, and before the restart at %v", at, before)
+	}
 	announce()
 	status("updated", now.Add(2*time.Minute), "")
 	announce("false msg updated")

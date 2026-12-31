@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-for fn in is_release releases image_tag drop_old_images json_escape write_status update_schedule announce_stop; do
+for fn in is_release releases image_tag drop_old_images json_escape write_status update_schedule write_settings refresh_schedule announce_stop interrupted; do
 	eval "$(sed -n "/^$fn() {/,/^}/p" install-server.sh)"
 done
 GITHUB_REPO=Zeptile/docktrine DEFAULT_IMAGE_REPO=ghcr.io/zeptile/docktrine LOG_FILE=/dev/null
@@ -57,6 +57,11 @@ SHOWN='TimersCalendar={ OnCalendar=*-*-* 03:00:00 America/New_York ; next_elapse
 check "a drop-in's time" "$(update_schedule systemd)" "nightly around 03:00 America/New_York"
 SHOWN='TimersCalendar={ OnCalendar=*-*-* 04:00:00 ; next_elapse=n/a }'
 check "the timer's time" "$(TZ=UTC update_schedule systemd)" "nightly around 04:00 UTC"
+SHOWN='TimersCalendar={ OnCalendar=*-*-* 03:00:15 UTC ; next_elapse=n/a }'
+check "not on the minute" "$(update_schedule systemd)" "on the schedule *-*-* 03:00:15 UTC"
+SHOWN='TimersCalendar={ OnCalendar=Sun *-*-* 03:00:00 ; next_elapse=n/a }
+TimersCalendar={ OnCalendar=*-*-* 05:00:00 ; next_elapse=n/a }'
+check "two times" "$(update_schedule systemd)" "on the schedule Sun *-*-* 03:00:00; *-*-* 05:00:00"
 SHOWN=""; check "no timer" "$(TZ=UTC update_schedule cron)" "nightly around 04:00 UTC"
 
 # What people are told before Docktrine stops
@@ -66,6 +71,17 @@ status="$INSTALL_DIR/$UPDATES_SUBDIR/status.json"
 busy() { :; }
 warn() { echo "$*"; }
 die() { write_status failed "$1"; exit 1; }
+
+# A timer that was changed since the installer ran
+settings="$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+mkdir -p "${settings%/*}"
+refresh_schedule
+check "no settings to refresh" "$([ -e "$settings" ] || echo none)" none
+SHOWN='TimersCalendar={ OnCalendar=*-*-* 04:00:00 UTC ; next_elapse=n/a }'
+write_settings true systemd
+SHOWN='TimersCalendar={ OnCalendar=*-*-* 03:00:00 America/New_York ; next_elapse=n/a }'
+refresh_schedule
+check "the schedule again" "$(cat "$settings")" '{"enabled":true,"policy":"minor","schedule":"nightly around 03:00 America/New_York","manager":"systemd"}'
 
 # It looks 10 times, a second apart, and then goes on
 SLEPT="$INSTALL_DIR/slept"
@@ -77,14 +93,14 @@ NOTICE_SECONDS=4
 announcer() {
 	local i at
 	for i in $(seq 40); do
-		at="$(sed -n 's/^{"at":"\([^"]*\)","outcome":"updating".*"stops_at".*/\1/p' "$status" 2>/dev/null)"
+		at="$(sed -n 's/^{"at":"\([^"]*\)","outcome":"updating".*"stops_at".*/\1/p' "$status" 2>/dev/null)" || true
 		if [ -n "$at" ]; then echo "updating $at" >"$INSTALL_DIR/$UPDATES_SUBDIR/announced"; return; fi
 		sleep 0.1
 	done
 }
 rm -f "$status"; announcer & start=$SECONDS
-announce_stop v0.4.8 >/dev/null; wait
-check "gives them the notice" "$([ $((SECONDS - start)) -ge 3 ] && echo waited)" waited
+announce_stop v0.4.8 >"$INSTALL_DIR/said"; wait
+check "gives them the notice" "$([ $((SECONDS - start)) -ge 3 ] && cat "$INSTALL_DIR/said")" "Told everyone that Docktrine is about to stop; it does in a minute"
 check "by hand" "$(grep -c '"message":"Updating from v0.4.8 to v0.4.9 (by hand)".*"stops_at":"20[0-9T:-]*Z"}$' "$status")" 1
 write_status updated "a \"quoted\" word" v0.4.9
 check "no time to stop after it" "$(grep -c '"message":"a \\"quoted\\" word","version":"v0.4.9","by":"by hand"}$' "$status")" 1
@@ -94,4 +110,10 @@ rm -f "$status"; announcer &
 (NOTICE_SECONDS=30; announce_stop v0.4.8 >/dev/null) & pid=$!
 sleep 2; kill -TERM "$pid"; wait "$pid" && r=0 || r=$?
 check "stopped during the notice" "$r $(sed 's/.*"outcome":"\([a-z]*\)".*/\1/' "$status")" "1 failed"
+
+# And after it, while Docktrine is stopped
+rm -f "$status"; announcer &
+(NOTICE_SECONDS=1; announce_stop v0.4.8 >/dev/null; STOPPING=1; for i in $(seq 100); do sleep 0.1; done) & pid=$!
+sleep 4; kill -TERM "$pid"; wait "$pid" && r=0 || r=$?
+check "stopped after the notice" "$r $(sed 's/.*"outcome":"\([a-z]*\)","message":"\([^"]*\)".*/\1 \2/' "$status")" "1 failed The update was interrupted while Docktrine was stopped for it."
 exit "$fails"

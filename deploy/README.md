@@ -387,9 +387,14 @@ waits for running deploys and backups, backs up `data/` and `.env` first,
 and goes back to the old release by itself if the new one isn't healthy.
 Major releases always wait for you.
 
-Everyone hears of an update a minute before Docktrine stops, however it was
-started: a banner in the UI, and the `docktrine-update` [alert](../docs/alerts.md)
-to your channels. Another message says how it ended.
+Docktrine tells people of an update a minute before it stops, however the
+update was started: with a banner in the UI, and the `docktrine-update`
+[alert](../docs/alerts.md). Another alert says how it ended.
+
+- **Channels** get both if they take `docktrine-update` at severity `info`.
+  One that only takes warnings just hears of updates that failed.
+- **v0.5.4 and earlier** can't announce an update, so the one that replaces
+  them comes without a notice.
 
 To update at another time, in your own time zone, add a drop-in, which upgrades
 leave alone (`sudo systemctl edit docktrine-update.timer`):
@@ -399,6 +404,8 @@ leave alone (`sudo systemctl edit docktrine-update.timer`):
 OnCalendar=
 OnCalendar=*-*-* 03:00 America/New_York
 ```
+
+The dashboard shows the new time once the updater has run.
 
 Admins see the running release and any update on the dashboard, with an
 **Update now** button, whether nightly updates are on or not. It runs from

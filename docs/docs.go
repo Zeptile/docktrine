@@ -20774,6 +20774,10 @@ const docTemplate = `{
                     "description": "Such as \"Updating from v0.5.4 to v0.5.5 (nightly update)\"",
                     "type": "string"
                 },
+                "started_at": {
+                    "description": "When this Docktrine started: another time than before means that it\nwas stopped since, also for a page that was asleep meanwhile",
+                    "type": "string"
+                },
                 "stops_at": {
                     "description": "When Docktrine stops, a little later if a deploy has to end first",
                     "type": "string"

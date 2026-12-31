@@ -1761,8 +1761,9 @@ announce_stop() {
 	[ "$UNATTENDED" -eq 1 ] || UPDATE_BY="by hand"
 	stops=$(($(date +%s) + NOTICE_SECONDS))
 	ANNOUNCED=1
-	# A migration has traps of its own
-	[ -n "$MDIR" ] || trap 'die "The update was stopped before it changed anything."' INT TERM
+	# Until upgrade ends. A migration has traps of its own
+	STOPPING=0
+	[ -n "$MDIR" ] || trap interrupted INT TERM
 	write_status updating "Updating from $1 to $TARGET_VERSION ($UPDATE_BY)" "$1" "$(date -u -d "@$stops" +%Y-%m-%dT%H:%M:%SZ)"
 	# Docktrine looks every 2 seconds, and writes what it announced
 	for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -1783,7 +1784,14 @@ announce_stop() {
 			sleep 5
 		done
 	fi
-	[ -n "$MDIR" ] || trap - INT TERM
+}
+
+# interrupted: Ctrl+C or systemctl stop, once an upgrade was announced
+interrupted() {
+	trap '' INT TERM
+	[ "$STOPPING" -eq 1 ] || die "The update was stopped before it changed anything."
+	die "The update was interrupted while Docktrine was stopped for it." \
+		"If it isn't running: cd $INSTALL_DIR && docker compose up -d"
 }
 
 upgrade() {
@@ -1801,6 +1809,7 @@ upgrade() {
 	chmod 700 "$INSTALL_DIR/backups"
 	room_for_backup
 	announce_stop "$old"
+	STOPPING=1
 
 	# Stopped, so the SQLite database is copied in a consistent state
 	run_logged "Stopping Docktrine for the backup" compose stop ||
@@ -1844,6 +1853,7 @@ upgrade() {
 	if [ "$UNATTENDED" -eq 1 ] || [ "$ANNOUNCED" -eq 1 ]; then
 		write_status updated "Updated from $old to $TARGET_VERSION ($UPDATE_BY)" "$TARGET_VERSION"
 	fi
+	[ -n "$MDIR" ] || trap - INT TERM
 }
 
 # restore_data BACKUP: replace data/ with the one in BACKUP
@@ -2010,18 +2020,40 @@ EOF
 	fi
 
 	mkdir -p "$INSTALL_DIR/$UPDATES_SUBDIR"
+	write_settings "$AUTO_UPDATE" "$manager"
+}
+
+# write_settings ENABLED MANAGER: what's set, for Docktrine to show
+write_settings() {
 	printf '{"enabled":%s,"policy":"minor","schedule":"%s","manager":"%s"}\n' \
-		"$AUTO_UPDATE" "$(json_escape "$(update_schedule "$manager")")" "$manager" >"$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+		"$1" "$(json_escape "$(update_schedule "$2")")" "$2" >"$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+}
+
+# refresh_schedule: writes the settings again, as the timer may have been
+# changed since the installer ran
+refresh_schedule() {
+	local file="$INSTALL_DIR/$UPDATES_SUBDIR/settings.json" enabled manager
+	[ -f "$file" ] || return 0
+	enabled="$(sed -n 's/.*"enabled":\(true\|false\).*/\1/p' "$file")"
+	manager="$(sed -n 's/.*"manager":"\([a-z]*\)".*/\1/p' "$file")"
+	[ -z "$enabled" ] || [ -z "$manager" ] || write_settings "$enabled" "$manager"
 }
 
 # update_schedule MANAGER: when nightly updates run, for the UI: the timer's
-# own time, also when a drop-in changed it, with its time zone
+# own time, also when a drop-in changed it, with its time zone. Anything but
+# one time a day is shown as systemd writes it.
 update_schedule() {
-	local at="" zone
+	local at="" zone calendar=""
 	zone="$(date +%Z)"
 	if [ "$1" = systemd ]; then
-		at="$(systemctl show docktrine-update.timer -p TimersCalendar 2>/dev/null |
-			sed -n 's/.*OnCalendar=\*-\*-\* \([0-9][0-9]:[0-9][0-9]\)\(:00\)\{0,1\}\( [A-Za-z_/+0-9-]*\)\{0,1\} ;.*/\1\3/p' | head -n 1)" || true
+		calendar="$(systemctl show docktrine-update.timer -p TimersCalendar 2>/dev/null |
+			sed -n 's/.*OnCalendar=\(.*\) ; next_elapse=.*/\1/p' | paste -sd ';' - | sed 's/;/; /g')" || true
+		at="$(printf '%s\n' "$calendar" |
+			sed -n 's/^\*-\*-\* \([0-9][0-9]:[0-9][0-9]\)\(:00\)\{0,1\}\( [A-Za-z_/+0-9-]*\)\{0,1\}$/\1\3/p')"
+		if [ -n "$calendar" ] && [ -z "$at" ]; then
+			printf 'on the schedule %s' "$calendar"
+			return 0
+		fi
 	fi
 	case "$at" in
 	"") printf 'nightly around 04:00 %s' "$zone" ;;
@@ -2113,6 +2145,7 @@ auto_update() {
 	fi
 	detect_install
 	[ "$INSTALLED" -eq 1 ] || die "There's no Docktrine install in $INSTALL_DIR."
+	refresh_schedule
 
 	local request="$INSTALL_DIR/$UPDATES_SUBDIR/request" requested=0
 	if [ -f "$request" ]; then

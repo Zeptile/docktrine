@@ -71,6 +71,7 @@ type Overview struct {
 type Service struct {
 	dir     string
 	current string
+	started time.Time
 	feed    string
 	// Where a release's change log is, with %s for the release
 	changelog string
@@ -91,7 +92,7 @@ type Service struct {
 func New(dataPath, current string) *Service {
 	return &Service{
 		dir: filepath.Join(dataPath, "updates"), current: current, feed: releasesFeed, changelog: changelogURL,
-		client: &http.Client{Timeout: 20 * time.Second},
+		started: time.Now().UTC(), client: &http.Client{Timeout: 20 * time.Second},
 	}
 }
 

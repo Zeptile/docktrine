@@ -2533,6 +2533,8 @@ export interface SystemNotice {
   updating: boolean;
   message?: string;
   stops_at?: string;
+  // Another time than before: Docktrine was stopped since
+  started_at: string;
 }
 
 // What changed in one release, from CHANGELOG.md

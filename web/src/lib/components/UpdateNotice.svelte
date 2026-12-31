@@ -4,13 +4,13 @@
   // their errors. Loads the new release's UI once it's back.
   import { onMount } from "svelte";
   import { api, ApiError, type SystemNotice } from "$lib/api";
-  import { next, type Phase } from "$lib/notice";
+  import { initial, next, type State } from "$lib/notice";
   import { RefreshCw } from "lucide-svelte";
 
-  let phase = $state<Phase>("quiet");
-  let notice = $state<SystemNotice | null>(null);
+  let seen = $state.raw<State>(initial);
+  let phase = $derived(seen.phase);
   let now = $state(Date.now());
-  let seconds = $derived(notice?.stops_at ? Math.max(0, Math.round((new Date(notice.stops_at).getTime() - now) / 1000)) : 0);
+  let seconds = $derived(seen.stopsAt ? Math.max(0, Math.round((new Date(seen.stopsAt).getTime() - now) / 1000)) : 0);
 
   onMount(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -25,15 +25,12 @@
         known = !(e instanceof ApiError) || e.status >= 500;
       }
       if (gone) return;
-      if (known) {
-        phase = next(phase, answer);
-        if (answer) notice = answer;
-      }
-      if (phase === "back") {
+      if (known) seen = next(seen, answer, Date.now());
+      if (seen.phase === "back") {
         location.reload();
         return;
       }
-      timer = setTimeout(look, phase === "quiet" ? 10_000 : 3_000);
+      timer = setTimeout(look, seen.phase === "quiet" ? 10_000 : 3_000);
     }
     look();
     const clock = setInterval(() => (now = Date.now()), 1000);
@@ -46,7 +43,8 @@
 </script>
 
 {#if phase === "soon"}
-  <div role="status" class="border-b border-border bg-muted px-4 sm:px-6 py-2.5 text-sm">
+  <!-- In sight also for who has scrolled down a long form -->
+  <div role="status" class="sticky top-[var(--header)] z-[25] border-b border-border bg-muted px-4 sm:px-6 py-2.5 text-sm">
     <span class="font-medium">Docktrine is about to update{seconds > 0 ? `, in ${seconds} s` : ""}.</span>
     <span class="text-muted-foreground">Save your work: this page and deploys are unavailable for a few minutes. Your apps keep running.</span>
   </div>

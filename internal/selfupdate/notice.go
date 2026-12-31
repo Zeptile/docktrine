@@ -15,6 +15,9 @@ type Notice struct {
 	Message string `json:"message,omitempty"`
 	// When Docktrine stops, a little later if a deploy has to end first
 	StopsAt *time.Time `json:"stops_at,omitempty"`
+	// When this Docktrine started: another time than before means that it
+	// was stopped since, also for a page that was asleep meanwhile
+	StartedAt time.Time `json:"started_at"`
 }
 
 const (
@@ -30,9 +33,9 @@ const (
 func (s *Service) Notice(now time.Time) Notice {
 	st, err := readJSON[Status](filepath.Join(s.dir, "status.json"))
 	if err != nil || st.Outcome != "updating" || st.StopsAt == nil || now.After(st.StopsAt.Add(noticeStale)) {
-		return Notice{}
+		return Notice{StartedAt: s.started}
 	}
-	return Notice{Updating: true, Message: st.Message, StopsAt: st.StopsAt}
+	return Notice{Updating: true, Message: st.Message, StopsAt: st.StopsAt, StartedAt: s.started}
 }
 
 // Announce passes news in status.json to record, once each, also across
