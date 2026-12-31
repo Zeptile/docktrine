@@ -15,7 +15,7 @@
 # Docker's experimental mode). And Docker's CVE-2026-135124 (fixed in 29.10.1):
 # a copy into a container can write behind a read-only mount, but only what the
 # one who copies sends, into a directory the container was given.
-date: 2026-12-26
+date: 2026-12-31
 docker:
   - ids: [CVE-2026-41567, CVE-2026-42306]
     fixed: [25.0.17, 29.5.1]
