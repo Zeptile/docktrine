@@ -19,7 +19,7 @@
             {
               "handle": [
                 {
-                  "body": "No app here\n",
+                  "body": "Oops, seems like you've reached the wrong place\n",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
@@ -48,7 +48,7 @@
             {
               "handle": [
                 {
-                  "body": "No app here\n",
+                  "body": "Oops, seems like you've reached the wrong place\n",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
@@ -244,7 +244,7 @@
             {
               "handle": [
                 {
-                  "body": "No app here\n",
+                  "body": "Oops, seems like you've reached the wrong place\n",
                   "handler": "static_response",
                   "headers": {
                     "Content-Type": [
