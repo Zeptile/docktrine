@@ -27,6 +27,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/npm"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/gofiber/fiber/v2"
 )
@@ -107,6 +108,7 @@ var endpoints = []endpoint{
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/system/notice", "", signedIn, "yes", "yes", "yes", "whether an update is about to stop Docktrine"},
 	{"GET /api/changelog", "", signedIn, "yes", "yes", "yes", "docktrine.update for releases newer than this one"},
 	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the virtual patches the gateway runs: public facts"},
 	{"GET /api/firewall/patch-set", "", signedIn, "yes", "yes", "yes", "which public patch set runs, and what it changed"},
@@ -718,6 +720,7 @@ func newServer(t *testing.T) *server {
 	h.SetDatabases(managed.New(db, postgres.New()))
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
+	h.SetSelfUpdate(selfupdate.New(t.TempDir(), "dev"))
 
 	s.handler = h
 	s.app = fiber.New()

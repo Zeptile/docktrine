@@ -6,11 +6,56 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/gofiber/fiber/v2"
 )
 
 func (h *Handler) SetSelfUpdate(s *selfupdate.Service) { h.selfUpdate = s }
+
+// StartUpdateNews records an event, for the alert channels, when an update
+// is about to stop Docktrine and when one ended.
+func (h *Handler) StartUpdateNews(ctx context.Context) {
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		last := ""
+		for {
+			err := h.selfUpdate.Announce(time.Now(), func(failed bool, message string) error {
+				severity := database.AlertInfo
+				if failed {
+					severity = database.AlertWarning
+				}
+				return h.db.RecordEvent(database.AlertDocktrineUpdate, "Docktrine", severity, message)
+			})
+			// Once, not every 2 seconds
+			if err != nil && err.Error() != last {
+				logger.Warn("Announcing Docktrine's update: " + err.Error())
+			}
+			last = ""
+			if err != nil {
+				last = err.Error()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+}
+
+// GetSystemNotice godoc
+// @Summary Whether Docktrine is about to be updated
+// @Description For everyone signed in: whether an update is about to stop Docktrine for a few minutes, and when.
+// @Tags system
+// @Produce json
+// @Success 200 {object} selfupdate.Notice
+// @Router /system/notice [get]
+func (h *Handler) GetSystemNotice(c *fiber.Ctx) error {
+	return c.JSON(h.selfUpdate.Notice(time.Now()))
+}
 
 // GetSelfUpdate godoc
 // @Summary Docktrine updates

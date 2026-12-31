@@ -89,6 +89,9 @@ func Title(kind string, changes []database.AlertChange) string {
 	if kind == database.AlertChannelChanged {
 		return "Alert channel changed"
 	}
+	if kind == database.AlertDocktrineUpdate {
+		return "Docktrine update"
+	}
 	changes = latest(changes)
 	if len(changes) == 1 {
 		c := changes[0]

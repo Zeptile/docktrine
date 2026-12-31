@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -150,13 +151,13 @@ func TestSideBySideAgainstDocker(t *testing.T) {
 	reconcile()
 	waitServed(t, lbHost, "notes.example.com", roots)
 	unknown := waitUnknown(t, lbHost, "other.example.com")
-	if unknown.status != 404 || unknown.body != lb.UnknownHostBody || unknown.leaf.Subject.CommonName != "" ||
+	if unknown.status != 404 || !slices.Contains(lb.UnknownHostBodies, unknown.body) || unknown.leaf.Subject.CommonName != "" ||
 		len(unknown.leaf.DNSNames) != 1 || unknown.leaf.DNSNames[0] != lb.UnknownHostName {
 		t.Fatalf("unknown host: %+v", unknown)
 	}
 	t.Logf("NPM gone, unknown_host 404: other.example.com gets %d %q, certificate for %v from %q",
 		unknown.status, unknown.body, unknown.leaf.DNSNames, unknown.leaf.Issuer.CommonName)
-	if r := fetch(t, lbHost, "http", "other.example.com", "other.example.com"); r.status != 404 || r.body != lb.UnknownHostBody {
+	if r := fetch(t, lbHost, "http", "other.example.com", "other.example.com"); r.status != 404 || !slices.Contains(lb.UnknownHostBodies, r.body) {
 		t.Fatalf("http unknown host: %+v", r)
 	}
 	if r := fetch(t, lbHost, "https", "notes.example.com", ""); r.err == nil {

@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\ndocktrine-update or second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -8979,6 +8979,26 @@ const docTemplate = `{
                     "422": {
                         "description": "Unprocessable Entity",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/system/notice": {
+            "get": {
+                "description": "For everyone signed in: whether an update is about to stop Docktrine for a few minutes, and when.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Whether Docktrine is about to be updated",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/selfupdate.Notice"
+                        }
                     }
                 }
             }
@@ -20747,6 +20767,26 @@ const docTemplate = `{
                 }
             }
         },
+        "selfupdate.Notice": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "description": "Such as \"Updating from v0.5.4 to v0.5.5 (nightly update)\"",
+                    "type": "string"
+                },
+                "started_at": {
+                    "description": "When this Docktrine started: another time than before means that it\nwas stopped since, also for a page that was asleep meanwhile",
+                    "type": "string"
+                },
+                "stops_at": {
+                    "description": "When Docktrine stops, a little later if a deploy has to end first",
+                    "type": "string"
+                },
+                "updating": {
+                    "type": "boolean"
+                }
+            }
+        },
         "selfupdate.Overview": {
             "type": "object",
             "properties": {
@@ -20814,6 +20854,10 @@ const docTemplate = `{
                 },
                 "outcome": {
                     "description": "current, waiting, updating, updated, failed or rolled_back",
+                    "type": "string"
+                },
+                "stops_at": {
+                    "description": "While updating, once it's certain: when Docktrine will be stopped",
                     "type": "string"
                 },
                 "version": {

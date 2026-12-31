@@ -23,10 +23,24 @@ const (
 // UnknownHostName is the name of the self-signed certificate hostnames
 // with no route get when unknown_host is 404: it says nothing about the
 // gateway.
-const UnknownHostName = "unknown.docktrine.invalid"
+//
+// It doesn't name Docktrine: scanners collect certificates' names.
+const UnknownHostName = "unknown.invalid"
 
-// UnknownHostBody is the page they get.
-const UnknownHostBody = "No app here\n"
+// oldUnknownHostName is its name up to v0.5.4, which the load balancer still
+// serves until it has its first config after an upgrade.
+const oldUnknownHostName = "unknown.docktrine.invalid"
+
+// UnknownHostBodies are the pages they get, one at random for each request.
+// They say nothing about what runs here: anyone who scans the address sees
+// them.
+var UnknownHostBodies = []string{
+	"You've reached the middle of nowhere. Population: you.\n",
+	"Nothing to see here. Literally.\n",
+	"You weren't supposed to find this. Luckily, there's nothing to find.\n",
+	"This page is on a break. It never started.\n",
+	"Congratulations, you've found nothing. Few look this hard.\n",
+}
 
 // RouteHeader is set on every proxied request, so a backend (and anyone
 // reading its logs) can tell which route sent it.
@@ -241,12 +255,31 @@ func unknownHostRoute(s Settings) obj {
 	if s.UnknownHost == UnknownHostReject {
 		return obj{"handle": []any{obj{"handler": "static_response", "abort": true}}}
 	}
-	return obj{"handle": []any{obj{
-		"handler":     "static_response",
-		"status_code": 404,
-		"headers":     obj{"Content-Type": []string{"text/plain; charset=utf-8"}},
-		"body":        UnknownHostBody,
-	}}}
+	// The request's ID is random: its first digit picks the page
+	const digits = "0123456789abcdef"
+	n := len(UnknownHostBodies)
+	pages := []any{}
+	for i, body := range UnknownHostBodies {
+		pages = append(pages, obj{
+			"input_regexp": "^[" + digits[i*len(digits)/n:(i+1)*len(digits)/n] + "]",
+			"outputs":      []string{body},
+		})
+	}
+	return obj{"handle": []any{
+		obj{
+			"handler":      "map",
+			"source":       "{http.request.uuid}",
+			"destinations": []string{"{unknown_host_page}"},
+			"mappings":     pages,
+			"defaults":     []string{UnknownHostBodies[0]},
+		},
+		obj{
+			"handler":     "static_response",
+			"status_code": 404,
+			"headers":     obj{"Content-Type": []string{"text/plain; charset=utf-8"}},
+			"body":        "{unknown_host_page}",
+		},
+	}}
 }
 
 // plainCatchAll is what port 80 answers for a hostname with no route:
