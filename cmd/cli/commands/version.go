@@ -111,12 +111,16 @@ func compareWithServer(theirs string, info *serverVersion) error {
 		}
 		if info != nil {
 			if c, ok := version.Compare(version.Version, info.MinCLI); ok && c < 0 {
-				return fmt.Errorf("this CLI is %s, too old for the server at %s (%s needs %s or later).\n"+
-					`Run "docktrine update" to install the server's CLI.`, version.Version, baseURL, theirs, info.MinCLI)
+				return fmt.Errorf("this CLI is %s, too old for the server at %s (%s needs %s or later).\n%s",
+					version.Version, baseURL, theirs, info.MinCLI, updateAdvice(theirs))
 			}
 		}
 	}
-	fmt.Fprintf(os.Stderr, "warning: server is %s, this CLI is %s. Run \"docktrine update\".\n", theirs, version.Version)
+	advice := `Run "docktrine update".`
+	if installedByNix() {
+		advice = updateAdvice(theirs)
+	}
+	fmt.Fprintf(os.Stderr, "warning: server is %s, this CLI is %s. %s\n", theirs, version.Version, advice)
 	return nil
 }
 
@@ -143,7 +147,7 @@ whether they match. Needs no API key.`,
 				fmt.Println("They match.")
 				return nil
 			}
-			fmt.Println(`They differ. Run "docktrine update" to install the server's CLI.`)
+			fmt.Println("They differ. " + updateAdvice(info.Version))
 			if c, ok := version.Compare(version.Version, info.MinCLI); ok && c < 0 {
 				fmt.Printf("This CLI is too old for the server, which needs %s or later: until you update, other commands refuse to run.\n", info.MinCLI)
 			}

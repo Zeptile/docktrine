@@ -3,6 +3,7 @@ package commands
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -50,5 +51,19 @@ func TestReplaceBinary(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(exe); string(got) != "old" {
 		t.Errorf("old binary not restored: %q", got)
+	}
+}
+
+func TestUpdateAdvice(t *testing.T) {
+	t.Cleanup(func() { executable = os.Executable })
+	for _, tc := range []struct{ exe, server, want string }{
+		{"/usr/local/bin/docktrine", "v0.5.4", `"docktrine update"`},
+		{"/nix/store/abc-docktrine-0.5.3/bin/docktrine", "v0.5.4", "github:Zeptile/docktrine/v0.5.4"},
+		{"/nix/store/abc-docktrine-0.5.3/bin/docktrine", "v0.5.4-3-gabc1234", "update it there."},
+	} {
+		executable = func() (string, error) { return tc.exe, nil }
+		if got := updateAdvice(tc.server); !strings.Contains(got, tc.want) {
+			t.Errorf("%s, server %s: %q doesn't have %q", tc.exe, tc.server, got, tc.want)
+		}
 	}
 }

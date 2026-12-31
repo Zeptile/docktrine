@@ -27,6 +27,10 @@ go test ./...
   containers against a throwaway server. CI also runs
   `scripts/test-install-cli-windows.sh`, which changes the user's `PATH` and
   login, so don't run that one on your own machine.
+- `nix build .#docktrine` builds the CLI's Nix package, `nix/cli.nix`. After
+  changing `go.mod` or `go.sum`, update its `vendorHash`: CI fails with the
+  right one. A newer Go in `go.mod` can need a newer nixpkgs too: `nix flake
+  update`.
 
 ## Project layout
 

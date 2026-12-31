@@ -52,6 +52,36 @@ new window afterwards; an editor with a built-in terminal has to be restarted.
 The variables above work in both (`$env:DOCKTRINE_NO_LOGIN = 1` in PowerShell).
 Building images needs Docker Desktop.
 
+### Nix and NixOS
+
+Docktrine's flake has the CLI, for Linux and for Macs with Apple silicon. Use
+the tag of your server's version, which is on its dashboard:
+
+```sh
+nix run github:Zeptile/docktrine/v0.5.5 -- version      # try it
+nix profile install github:Zeptile/docktrine/v0.5.5     # keep it
+```
+
+On NixOS, add it to the machine's flake:
+
+```nix
+{
+  inputs.docktrine.url = "github:Zeptile/docktrine/v0.5.5";
+
+  # In a module, with the flake's inputs in specialArgs:
+  environment.systemPackages = [
+    inputs.docktrine.packages.${pkgs.stdenv.hostPlatform.system}.docktrine
+  ];
+}
+```
+
+It comes with completions for bash, zsh and fish. Building images also needs
+Docker, with `buildx`.
+
+`docktrine update` can't replace a CLI in the Nix store, so it only says which
+tag to change to. Between releases, the flake's version is that of the last
+release, with the commit after it.
+
 ### Git Bash
 
 Git Bash rewrites arguments that look like Unix paths before a program sees
@@ -83,6 +113,9 @@ sudo rm /usr/local/bin/docktrine    # or: rm ~/.local/bin/docktrine
 
 If the installer changed your startup file, delete the lines from
 `# >>> docktrine >>>` to `# <<< docktrine <<<`.
+
+With Nix, log out the same way, then take the package out of your
+configuration, or run `nix profile remove docktrine`.
 
 On Windows, in PowerShell:
 
@@ -147,7 +180,8 @@ docktrine update          # replace this binary with the server's CLI
 docktrine update --check  # only say whether they differ
 ```
 
-If the binary's directory isn't writable, it asks you to use `sudo`.
+If the binary's directory isn't writable, it asks you to use `sudo`. With
+[Nix](#nix-and-nixos), change the flake's tag instead.
 
 When versions differ, commands print one warning; a CLI older than the
 server supports stops until you update. Development builds aren't compared.

@@ -69,6 +69,19 @@ jobs:
             -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false\nsystem-features = kvm nixos-test' \
             nixos/nix:2.36.1 nix build path:/work#checks.x86_64-linux.node --no-update-lock-file --no-link -L
 
+  # The CLI's Nix package. A changed go.mod or go.sum needs a new vendorHash in
+  # nix/cli.nix: the failure says which
+  nix-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build and run it
+        run: |
+          docker run --rm -v "$PWD:/work:ro" \
+            -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false' \
+            nixos/nix:2.36.1 nix run path:/work --no-update-lock-file -L -- version
+
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell
   install-cli:

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/spf13/cobra"
 )
 
 func TestCheckServerVersion(t *testing.T) {
@@ -88,6 +89,26 @@ func TestTooOldCLIRefusedBeforeWrite(t *testing.T) {
 		}
 		if resp != nil {
 			resp.Body.Close()
+		}
+	}
+}
+
+// Packages make the completion scripts where nobody is logged in.
+func TestCompletionNeedsNoLogin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	t.Setenv("DOCKTRINE_API_URL", "")
+	t.Setenv("DOCKTRINE_API_KEY", "")
+	reset := func() { apiURL, apiKey, baseURL, urlSource, keySource = "", "", "", "", "" }
+	reset() // what other tests left
+	t.Cleanup(reset)
+	for name, wantErr := range map[string]bool{"completion": false, "__complete": false, "status": true} {
+		root := &cobra.Command{Use: "docktrine"}
+		cmd := &cobra.Command{Use: name}
+		root.AddCommand(cmd)
+		if err := rootCmd.PersistentPreRunE(cmd, nil); (err != nil) != wantErr {
+			t.Errorf("%s, not logged in: %v", name, err)
 		}
 	}
 }

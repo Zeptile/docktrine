@@ -231,7 +231,8 @@ docktrine login https://docktrine.example.com
 
 `login` asks for an API key, which you create on your Account page. On Windows,
 run `irm https://docktrine.example.com/cli.ps1 | iex` in PowerShell instead of
-the first line ([more on the CLI](docs/cli.md#install)).
+the first line. There's also a [Nix package](docs/cli.md#nix-and-nixos)
+([more on the CLI](docs/cli.md#install)).
 
 ### 5. Deploy an app
 
