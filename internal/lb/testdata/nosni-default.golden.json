@@ -143,8 +143,8 @@
           ],
           "tls_connection_policies": [
             {
-              "default_sni": "unknown.docktrine.invalid",
-              "fallback_sni": "unknown.docktrine.invalid"
+              "default_sni": "unknown.invalid",
+              "fallback_sni": "unknown.invalid"
             }
           ]
         }
@@ -167,7 +167,7 @@
               }
             ],
             "subjects": [
-              "unknown.docktrine.invalid"
+              "unknown.invalid"
             ]
           },
           {
@@ -187,7 +187,7 @@
       },
       "certificates": {
         "automate": [
-          "unknown.docktrine.invalid"
+          "unknown.invalid"
         ]
       }
     }

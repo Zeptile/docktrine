@@ -23,7 +23,13 @@ const (
 // UnknownHostName is the name of the self-signed certificate hostnames
 // with no route get when unknown_host is 404: it says nothing about the
 // gateway.
-const UnknownHostName = "unknown.docktrine.invalid"
+//
+// It doesn't name Docktrine: scanners collect certificates' names.
+const UnknownHostName = "unknown.invalid"
+
+// oldUnknownHostName is its name up to v0.5.4, which the load balancer still
+// serves until it has its first config after an upgrade.
+const oldUnknownHostName = "unknown.docktrine.invalid"
 
 // UnknownHostBodies are the pages they get, one at random for each request.
 // They say nothing about what runs here: anyone who scans the address sees

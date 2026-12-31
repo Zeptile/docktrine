@@ -1049,7 +1049,7 @@
               }
             },
             {
-              "fallback_sni": "unknown.docktrine.invalid"
+              "fallback_sni": "unknown.invalid"
             }
           ]
         }
@@ -1072,7 +1072,7 @@
               }
             ],
             "subjects": [
-              "unknown.docktrine.invalid"
+              "unknown.invalid"
             ]
           },
           {
@@ -1088,7 +1088,7 @@
       },
       "certificates": {
         "automate": [
-          "unknown.docktrine.invalid"
+          "unknown.invalid"
         ],
         "load_pem": [
           {
