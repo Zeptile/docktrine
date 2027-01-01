@@ -61,6 +61,9 @@ var resolverWait = 20 * time.Second
 // sandboxMissing says why a node can't run containers in gVisor, or "".
 func sandboxMissing(info system.Info, apiVersion string) string {
 	if _, ok := info.Runtimes[SandboxRuntime]; !ok {
+		if strings.HasPrefix(info.OperatingSystem, "NixOS") {
+			return "gVisor isn't on there (services.docktrine.node.gvisor.enable = true; in its NixOS configuration does that)"
+		}
 		return "gVisor isn't installed there (install-node.sh --with-gvisor does that)"
 	}
 	if versions.LessThan(apiVersion, sandboxAPIVersion) {

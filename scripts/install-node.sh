@@ -270,7 +270,7 @@ check_nixos() {
 		local lines=("  services.docktrine.node.enable = true;")
 		[ "$WITH_GVISOR" = 0 ] || lines+=("  services.docktrine.node.gvisor.enable = true;")
 		die "On NixOS, Docktrine's module sets the machine up, and it isn't on here." \
-			"Add the flake github:Zeptile/docktrine to your inputs, its nixosModules.node to your modules, and:" \
+			"Add the flake github:Zeptile/docktrine/<your server's version> to your inputs, its nixosModules.node to your modules, and:" \
 			"" "${lines[@]}" "" \
 			"Then run nixos-rebuild switch, and this command again. Nothing was changed." "$guide"
 	fi
@@ -561,6 +561,22 @@ install_sshd() {
 	fi
 }
 
+# host_keys: the public keys sshd answers with, one per line. Its
+# configuration says where they are; if it can't be read, they're looked for
+# in the usual place.
+host_keys() {
+	local key found=""
+	while read -r key; do
+		if [ -r "$key.pub" ]; then
+			cat "$key.pub"
+		else
+			ssh-keygen -y -P "" -f "$key" 2>/dev/null </dev/null || continue
+		fi
+		found=1
+	done < <("$SSHD" -T 2>/dev/null | awk '$1 == "hostkey" { print $2 }')
+	[ -n "$found" ] || cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+}
+
 setup_sshd() {
 	find_sshd
 	if [ -z "$SSHD" ]; then
@@ -571,7 +587,7 @@ setup_sshd() {
 		[ -n "$SSHD" ] || die "Installed openssh-server but can't find sshd."
 	fi
 	# sshd won't start without host keys (some images ship none)
-	if ! ls /etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1; then
+	if [ -z "$(host_keys)" ]; then
 		ssh-keygen -A >>"$LOG_FILE" 2>&1 || die "Couldn't create this machine's SSH host keys." "See $LOG_FILE."
 	fi
 	# Debian names the service ssh, others sshd; Ubuntu starts it from
@@ -734,6 +750,12 @@ open_port() {
 }
 
 setup_firewall() {
+	if is_nixos && [ "$NETWORK" != 1 ] && [ "$NO_FIREWALL" -eq 0 ]; then
+		[ -z "$FIREWALL_FROM" ] || info "--firewall-from does nothing on NixOS: its firewall is set in its configuration."
+		if [ "$(nixos_field ssh)" = closed ]; then
+			info "services.openssh.openFirewall is off. Docktrine signs in from ${FIREWALL_FROM:-the gateway}, so port $SSH_PORT must be open to it in networking.firewall."
+		fi
+	fi
 	[ -n "$FIREWALL" ] || return 0
 	if [ -z "$FIREWALL_SOURCES" ]; then
 		if [ -z "$FIREWALL_FROM" ] && [ "$NO_FIREWALL" -eq 0 ]; then
@@ -891,9 +913,9 @@ join() {
 		printf '%s\n' "$skip" | grep -qxF "$addr" && continue
 		args+=(--data-urlencode "address=$addr")
 	done < <(local_addresses)
-	for key in /etc/ssh/ssh_host_*_key.pub; do
-		[ -r "$key" ] && args+=(--data-urlencode "host_key=$(cat "$key")")
-	done
+	while read -r key; do
+		[ -n "$key" ] && args+=(--data-urlencode "host_key=$key")
+	done < <(host_keys)
 	local url="$DOCKTRINE_URL/api/join/$JOIN_TOKEN"
 	if [ "$NETWORK" = 1 ]; then
 		url="$url/network"

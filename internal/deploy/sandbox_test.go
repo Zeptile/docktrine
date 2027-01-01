@@ -111,6 +111,9 @@ func TestSandboxMissing(t *testing.T) {
 	if why := sandboxMissing(system.Info{}, "1.52"); !strings.Contains(why, "--with-gvisor") {
 		t.Error(why)
 	}
+	if why := sandboxMissing(system.Info{OperatingSystem: "NixOS 26.11 (Zokor)"}, "1.52"); !strings.Contains(why, "gvisor.enable = true") {
+		t.Error(why)
+	}
 }
 
 func TestResolverAddresses(t *testing.T) {

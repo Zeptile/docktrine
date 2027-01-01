@@ -136,7 +136,7 @@
         <p class="text-sm text-muted-foreground mt-1 max-w-2xl">
           You get one command to run on the new machine. It installs Docker if needed, lets
           Docktrine sign in over SSH and starts the ingress. The node then shows up here, ready
-          for deploys.
+          for deploys. NixOS needs <a class="underline" href="https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#nixos" target="_blank" rel="noreferrer">Docktrine's module</a> first.
         </p>
       </div>
 
@@ -217,6 +217,7 @@
         <p class="text-sm text-muted-foreground mt-1 max-w-2xl">
           In a terminal on the machine, as a user that can <code>sudo</code> (as root, leave out
           <code>sudo</code>). It works on Ubuntu, Debian, Fedora, CentOS, RHEL and Raspberry Pi OS,
+          on NixOS once <a class="underline" href="https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#nixos" target="_blank" rel="noreferrer">Docktrine's module</a> is on,
           and can be run again if something needs fixing.
         </p>
       {/if}

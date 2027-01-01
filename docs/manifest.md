@@ -395,7 +395,8 @@ environments:
 - Deploying the list with a port less closes it again, and cuts what's open.
 - It needs [host access](access.md#host-access) (`apps.deploy_host`) to deploy.
 - It opens nothing in the node's own firewall. If ufw refuses the port, allow
-  it there too.
+  it there too. NixOS's firewall is on by default: add the port to
+  `networking.firewall.allowedTCPPorts` (or `allowedUDPPorts`).
 - To reach another app, use [`uses:`](#private-services) instead.
 
 ## Managed databases

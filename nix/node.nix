@@ -51,7 +51,8 @@ in
       default = null;
       example = "ssh-ed25519 AAAA... docktrine";
       description = ''
-        Docktrine's SSH public key (data/ssh/id_ed25519.pub on the gateway).
+        Docktrine's SSH public key (data/ssh/id_ed25519.pub on the gateway, or
+        the .pub of the key you gave it in deploy/ssh).
         Only needed where sshd ignores ~/.ssh/authorized_keys, which is where
         joining puts it (services.openssh.authorizedKeysInHomedir = false).
       '';
@@ -77,8 +78,18 @@ in
       }
     ];
 
+    warnings =
+      lib.optional (config.networking.nftables.enable && config.networking.nftables.flushRuleset)
+        "services.docktrine.node: networking.nftables.flushRuleset removes Docker's rules too each time nftables reloads, and containers lose their network until Docker restarts. Set it to false, and put your own rules in networking.nftables.tables.";
+
     virtualisation.docker = {
       enable = true;
+      # The WireGuard agent is a container: with Docker only started on demand,
+      # Docktrine couldn't reach the node after a reboot to demand it
+      enableOnBoot = true;
+      # As on other distributions. NixOS's journald refuses options that
+      # compose files set for this one, such as max-size
+      logDriver = lib.mkDefault "json-file";
       daemon.settings = lib.mkIf cfg.gvisor.enable {
         runtimes.runsc.path = "${gvisor}/runsc";
       };
@@ -111,7 +122,13 @@ in
     boot.kernelModules = [ "wireguard" ];
 
     # Read by scripts/install-node.sh
-    environment.etc."docktrine/nixos-node".text =
-      "gvisor=${lib.optionalString cfg.gvisor.enable gvisorVersion}\n";
+    environment.etc."docktrine/nixos-node".text = ''
+      gvisor=${lib.optionalString cfg.gvisor.enable gvisorVersion}
+      ssh=${
+        lib.optionalString (
+          config.networking.firewall.enable && !config.services.openssh.openFirewall
+        ) "closed"
+      }
+    '';
   };
 }

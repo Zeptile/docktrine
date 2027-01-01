@@ -225,12 +225,14 @@ at an address the node can't see (VPN, jump host).
 
 NixOS is set up from its configuration, so there a module does what the
 script does elsewhere: Docker, SSH, the `docktrine` user and, if you want it,
-gVisor. In the machine's flake:
+gVisor. It needs Docktrine v0.5.6 or later on the gateway: the script of older
+ones doesn't know NixOS. In the machine's flake, with the tag of your
+gateway's version:
 
 ```nix
 {
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
-  inputs.docktrine.url = "github:Zeptile/docktrine";
+  inputs.docktrine.url = "github:Zeptile/docktrine/v0.5.6";
 
   outputs = { nixpkgs, docktrine, ... }: {
     nixosConfigurations.n1 = nixpkgs.lib.nixosSystem {
@@ -253,17 +255,30 @@ Docktrine's SSH key, starts the WireGuard agent if the network is on, and
 connects. Without the module it says what to add, and changes nothing.
 
 - **Later switches** leave the join alone: the key is in
-  `/home/docktrine/.ssh`, and the agent and the ingress are containers.
+  `/home/docktrine/.ssh`, and the agent and the ingress are containers. The
+  exception is `networking.nftables.flushRuleset`, on by default with a
+  `ruleset` or `rulesetFile` of your own or a `stateVersion` before 23.11: a
+  reload of nftables then removes Docker's rules too, until Docker restarts.
+  The module warns about it.
 - **Firewall.** NixOS opens SSH to everyone by default. On the WireGuard
   network the node doesn't need that: with
   `services.openssh.openFirewall = false;` the module keeps SSH open in the
-  tunnel. Keep a way in of your own.
+  tunnel. Keep a way in of your own. Without the WireGuard network, SSH has to
+  be open to the gateway: the script doesn't change NixOS's firewall, so
+  `--firewall-from` does nothing there.
+- **Logs.** The module sets Docker's log driver to `json-file`, Docker's own
+  default, as NixOS's `journald` refuses options that compose files set for it,
+  such as `max-size`. Set `virtualisation.docker.logDriver` for another.
 - **Keys outside home directories.** With
   `services.openssh.authorizedKeysInHomedir = false;` sshd ignores the key the
   join adds. Set `services.docktrine.node.publicKey` to Docktrine's key
-  (`data/ssh/id_ed25519.pub` on the gateway) before joining.
+  (`data/ssh/id_ed25519.pub` on the gateway, or yours) before joining.
 - **gVisor** is the release the script pins. `--with-gvisor` only checks that
-  it runs. `nix flake update docktrine` brings newer ones.
+  it runs. A newer tag of the flake can bring a newer one. Turning it on or
+  off, or a new release of it, changes Docker's settings, so the switch
+  restarts Docker, and with it every container unless
+  `virtualisation.docker.daemon.settings.live-restore` is on. Once it's off,
+  apps with `sandbox: gvisor` don't start there.
 - **Node checks:** AppArmor stays a warning, as Docker on NixOS doesn't put
   containers under it. The kernel's age and whether an update waits for a
   reboot show as unknown.
