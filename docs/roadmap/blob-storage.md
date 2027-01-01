@@ -170,6 +170,10 @@ To check for Garage, in its docs and by trying it:
 copies and automatic metadata snapshots. The user makes the choice after the
 trial.
 
+The [trial](blob-storage-trial.md) found that snapshots alone don't prevent
+that, and that `metadata_fsync` and `data_fsync` do. SeaweedFS with its own
+default settings loses more, so this rule doesn't settle the choice.
+
 ### The engine's licence
 
 Garage is AGPL-3.0, Docktrine isn't. They stay apart: its publisher's image,
@@ -177,8 +181,8 @@ unmodified, in a container of its own, pinned by digest, used only over its S3
 and admin APIs. Its code is never copied, linked to or changed, and its image
 is never part of Docktrine's images or registry. Docktrine's client for the
 admin API is written from the API's documentation. The docs and the storage
-page name the engine, its licence and where its source is. The licence of
-SeaweedFS is checked in the trial.
+page name the engine, its licence and where its source is. SeaweedFS is
+Apache-2.0.
 
 ## What moves onto it
 

@@ -66,3 +66,22 @@ keeps the list here when the node is about to die:
 ```sh
 bed.sh on 1 objects put -dir /data/files -sync -list - -for 60s >written
 ```
+
+## Garage and SeaweedFS
+
+[`engines.sh`](engines.sh) starts either on a bed of virtual machines, with
+three copies, and puts it through power cuts, a full disk and lost metadata.
+What came out is in [the trial](../../docs/roadmap/blob-storage-trial.md).
+
+```sh
+export PREFIX=storage-2
+scripts/storage-bed/bed.sh up vms 3
+scripts/storage-bed/bed.sh load dxflrs/garage:v2.6.0   # after a docker pull here
+scripts/storage-bed/engines.sh up garage safe
+scripts/storage-bed/engines.sh rounds 10 all           # a minute each
+scripts/storage-bed/engines.sh lose one index
+```
+
+After a round with a loss it starts over with an empty cluster, so that the
+next one doesn't find the damage. A disk image here never shrinks: with
+several beds, take them down now and then.
