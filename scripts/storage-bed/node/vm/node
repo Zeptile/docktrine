@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Runs the virtual machine NAME. It is on the container's own network, at
+# ADDRESS, through a bridge. Its second network card only carries `on`.
+#
+# QEMU hands the machine's writes to this kernel, so what the machine's own
+# kernel still held is lost when this container is killed, and what it had
+# written to its disk is not.
+set -euo pipefail
+
+cd /bed
+if [ ! -e data.img ]; then
+	qemu-img create -q -f qcow2 -b /base/base.qcow2 -F qcow2 system.qcow2
+	truncate -s "${DISK}G" data.new
+	mkfs.ext4 -q -m 0 -L data data.new
+
+	seed="$(mktemp -d)"
+	printf 'instance-id: %s\nlocal-hostname: %s\n' "$NAME" "$NAME" >"$seed/meta-data"
+	printf '#cloud-config\ndisable_root: false\nusers: []\n' >"$seed/user-data"
+	cat >"$seed/network-config" <<-EOF
+		version: 2
+		ethernets:
+		  lan:
+		    match: {macaddress: "$MAC:01"}
+		    set-name: lan
+		    addresses: [$ADDRESS/24]
+		    routes: [{to: 0.0.0.0/0, via: $GATEWAY}]
+		    nameservers: {addresses: [1.1.1.1]}
+		  bed:
+		    match: {macaddress: "$MAC:02"}
+		    set-name: bed
+		    addresses: [10.0.2.15/24]
+	EOF
+	genisoimage -quiet -V cidata -J -r -o seed.iso "$seed"
+	mv data.new data.img
+fi
+
+ip link add br0 type bridge
+ip addr flush dev eth0
+ip link set eth0 master br0
+ip tuntap add tap0 mode tap
+ip link set tap0 master br0
+ip link set br0 up
+ip link set tap0 up
+link restore
+
+exec qemu -drive file=system.qcow2,if=virtio,format=qcow2 \
+	-drive file=data.img,if=virtio,format=raw \
+	-drive file=seed.iso,if=virtio,format=raw,readonly=on \
+	-netdev tap,id=lan,ifname=tap0,script=no,downscript=no \
+	-device "virtio-net-pci,netdev=lan,mac=$MAC:01" \
+	-netdev user,id=bed,restrict=on,hostfwd=tcp:127.0.0.1:2222-10.0.2.15:22 \
+	-device "virtio-net-pci,netdev=bed,mac=$MAC:02"

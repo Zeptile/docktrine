@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# QEMU with what every machine here has in common.
+set -euo pipefail
+
+case "$(uname -m)" in
+aarch64)
+	run=(qemu-system-aarch64 -machine "virt,accel=kvm,gic-version=host"
+		-bios /usr/share/AAVMF/QEMU_EFI.fd)
+	;;
+x86_64) run=(qemu-system-x86_64 -machine "q35,accel=kvm") ;;
+esac
+exec "${run[@]}" -cpu host -smp 2 -m "$MEMORY" -display none -monitor none \
+	-chardev file,id=console,path=/dev/stdout -serial chardev:console \
+	-device virtio-rng-pci "$@"

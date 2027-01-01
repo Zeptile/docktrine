@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Starts a container node: /data is a disk of its own, of DISK gigabytes, so
+# it can be filled without touching this machine's.
+set -euo pipefail
+
+disk=/bed/data.img
+if [ ! -e $disk ]; then
+	truncate -s "${DISK}G" $disk.new
+	mkfs.ext4 -q -m 0 -L data $disk.new
+	mv $disk.new $disk
+fi
+mkdir -p /data
+# Another node can take the free loop device first, so try again. The kernel
+# may also make a new one, which a container doesn't see by itself.
+for _ in $(seq 20); do
+	free="$(losetup -f)" || { sleep 0.5; continue; }
+	free="${free%% *}" # "/dev/loop8 (lost)" is one that isn't in /dev here
+	[ -e "$free" ] || mknod "$free" b 7 "${free#/dev/loop}" || true
+	! mount -o loop $disk /data || break
+	sleep 0.5
+done
+mountpoint -q /data
+
+link restore
+# Left behind by a kill, and dockerd would refuse to start
+rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid
+exec dockerd-entrypoint.sh

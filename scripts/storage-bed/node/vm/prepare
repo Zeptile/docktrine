@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Makes the disk every machine starts from, once: Debian with Docker. It
+# goes in /base, with the key that `on` uses.
+set -euo pipefail
+
+cd /base
+rm -f key key.pub base.qcow2 new.qcow2
+ssh-keygen -q -t ed25519 -N '' -C storage-bed -f key
+cp /var/lib/debian.qcow2 new.qcow2
+qemu-img resize -q new.qcow2 10G
+
+seed="$(mktemp -d)"
+printf 'instance-id: base\nlocal-hostname: base\n' >"$seed/meta-data"
+cat >"$seed/user-data" <<EOF
+#cloud-config
+disable_root: false
+ssh_pwauth: false
+users:
+  - name: root
+    ssh_authorized_keys: ["$(cat key.pub)"]
+package_update: true
+packages: [docker.io, curl, jq, iputils-ping, iproute2]
+runcmd:
+  - mkdir -p /data
+  - echo 'LABEL=data /data ext4 defaults,nofail 0 2' >> /etc/fstab
+  - systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
+  - docker info && echo bed-base-is-ready > /dev/console
+power_state: {mode: poweroff}
+EOF
+genisoimage -quiet -V cidata -J -r -o /tmp/seed.iso "$seed"
+
+timeout 900 qemu -drive file=new.qcow2,if=virtio,format=qcow2 \
+	-drive file=/tmp/seed.iso,if=virtio,format=raw,readonly=on \
+	-nic user,model=virtio-net-pci | tee /tmp/console
+grep -q bed-base-is-ready /tmp/console
+mv new.qcow2 base.qcow2
