@@ -210,7 +210,7 @@ func Describe(hostname string, leaf *x509.Certificate, certs []Certificate, now 
 	if sc.Issuer == "" && len(leaf.Issuer.Organization) > 0 {
 		sc.Issuer = leaf.Issuer.Organization[0]
 	}
-	if slices.Contains(leaf.DNSNames, UnknownHostName) {
+	if slices.Contains(leaf.DNSNames, UnknownHostName) || slices.Contains(leaf.DNSNames, oldUnknownHostName) {
 		sc.Missing = true
 	}
 	for i := range certs {

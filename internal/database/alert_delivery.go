@@ -380,8 +380,8 @@ func (db *DB) GroupAlerts(channelID int64, now time.Time, window time.Duration) 
 	rows, err := tx.Query(`SELECT DISTINCT q.kind FROM alert_queue q
 		WHERE q.channel_id = ? AND q.delivery_id IS NULL AND NOT EXISTS (
 			SELECT 1 FROM alert_deliveries d WHERE d.channel_id = q.channel_id AND d.kind = q.kind
-				AND (d.status = ? OR d.created_at > ? AND d.created_at <= ?))
-		ORDER BY q.kind`, channelID, DeliveryPending, now.Add(-window), now)
+				AND (d.status = ? OR d.kind <> ? AND d.created_at > ? AND d.created_at <= ?))
+		ORDER BY q.kind`, channelID, DeliveryPending, AlertDocktrineUpdate, now.Add(-window), now)
 	if err != nil {
 		return err
 	}

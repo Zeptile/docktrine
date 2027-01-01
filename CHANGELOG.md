@@ -4,6 +4,24 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.5.5: A warning before updates (2026-12-31)
+
+### New
+
+- **Notice before an update:** a minute before an update stops Docktrine, everyone signed in sees a banner with a countdown, then a page that comes back by itself. It's the same for nightly updates, **Update now** and upgrades by hand.
+- **Alert:** `docktrine-update` tells your [channels](https://github.com/Zeptile/docktrine/blob/main/docs/alerts.md) before the stop, and again when the update succeeded, failed or was rolled back.
+
+### Changed
+
+- Hostnames the load balancer doesn't know get a plain 404, one of five, and a certificate that no longer names Docktrine. Nothing there says what runs on the server.
+- The dashboard shows when nightly updates really run, also if you [changed the time](https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#automatic-updates).
+
+### Upgrade notes
+
+- This update itself comes without a warning: v0.5.4 and earlier can't announce one. The next ones will.
+- Updates take about a minute longer, and wait up to 10 minutes for a deploy that began meanwhile.
+- Channels that take every kind and severity get the new alert. For others, add `docktrine-update` at severity `info`; at `warning` they only hear of updates that failed or were rolled back.
+
 ## v0.5.4: Firewall exceptions, found for you (2026-12-27)
 
 ### New

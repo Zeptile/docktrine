@@ -135,7 +135,7 @@ warn() { printf '%s!%s %s\n' "$YELLOW" "$RESET" "$*"; }
 info() { printf '  %s%s%s\n' "$DIM" "$*" "$RESET"; }
 
 die() {
-	if [ "${UNATTENDED:-0}" = 1 ] || [ "${AUTO:-0}" = 1 ]; then
+	if [ "${UNATTENDED:-0}" = 1 ] || [ "${AUTO:-0}" = 1 ] || [ "${ANNOUNCED:-0}" = 1 ]; then
 		write_status failed "$1" "${TARGET_VERSION:-}"
 	fi
 	printf '\n%s✗ %s%s\n' "$RED$BOLD" "$1" "$RESET" >&2
@@ -308,7 +308,7 @@ parse_args() {
 	WG_PORT="" WG_ENDPOINT=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
-	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
+	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update" ANNOUNCED=0
 	MIGRATE="" MCHECK=0 MONLY="" MSKIP="" ALLOW_SOCKET=0 MDIR=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
@@ -1750,6 +1750,50 @@ drop_old_images() {
 	if [ "$n" -gt 0 ]; then info "Removed $n images of earlier Docktrine releases"; fi
 }
 
+# How long people have between the news of an update and Docktrine stopping
+NOTICE_SECONDS=60
+
+# announce_stop OLD: before any upgrade stops Docktrine, has it tell everyone
+# (a banner in the UI, and the alert channels) and gives them a minute. A
+# release that can't tell anyone, or one that's down, isn't waited for.
+announce_stop() {
+	local dir="$INSTALL_DIR/$UPDATES_SUBDIR" i heard=0 stops start what
+	[ "$UNATTENDED" -eq 1 ] || UPDATE_BY="by hand"
+	stops=$(($(date +%s) + NOTICE_SECONDS))
+	ANNOUNCED=1
+	# Until upgrade ends. A migration has traps of its own
+	STOPPING=0
+	[ -n "$MDIR" ] || trap interrupted INT TERM
+	write_status updating "Updating from $1 to $TARGET_VERSION ($UPDATE_BY)" "$1" "$(date -u -d "@$stops" +%Y-%m-%dT%H:%M:%SZ)"
+	# Docktrine looks every 2 seconds, and writes what it announced
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		if grep -qxF "updating $STATUS_AT" "$dir/announced" 2>/dev/null; then heard=1; break; fi
+		sleep 1
+	done
+	if [ "$heard" -eq 1 ]; then
+		info "Told everyone that Docktrine is about to stop; it does in a minute"
+		while [ "$(date +%s)" -lt "$stops" ]; do sleep 1; done
+		# A deploy that began in that minute would be cut short
+		start=$SECONDS
+		while what="$(busy)"; [ -n "$what" ]; do
+			if [ $((SECONDS - start)) -ge 600 ]; then
+				[ "$UNATTENDED" -eq 0 ] || die "Docktrine was busy for 10 minutes ($what), so it wasn't updated. It tries again next time."
+				warn "Docktrine is still busy ($what): going on"
+				break
+			fi
+			sleep 5
+		done
+	fi
+}
+
+# interrupted: Ctrl+C or systemctl stop, once an upgrade was announced
+interrupted() {
+	trap '' INT TERM
+	[ "$STOPPING" -eq 1 ] || die "The update was stopped before it changed anything."
+	die "The update was interrupted while Docktrine was stopped for it." \
+		"If it isn't running: cd $INSTALL_DIR && docker compose up -d"
+}
+
 upgrade() {
 	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
 	# Earlier releases left it open to other users
@@ -1764,6 +1808,8 @@ upgrade() {
 	mkdir -p "$INSTALL_DIR/backups"
 	chmod 700 "$INSTALL_DIR/backups"
 	room_for_backup
+	announce_stop "$old"
+	STOPPING=1
 
 	# Stopped, so the SQLite database is copied in a consistent state
 	run_logged "Stopping Docktrine for the backup" compose stop ||
@@ -1804,9 +1850,10 @@ upgrade() {
 	else
 		ok "Upgraded Docktrine to $TARGET_VERSION"
 	fi
-	if [ "$UNATTENDED" -eq 1 ]; then
+	if [ "$UNATTENDED" -eq 1 ] || [ "$ANNOUNCED" -eq 1 ]; then
 		write_status updated "Updated from $old to $TARGET_VERSION ($UPDATE_BY)" "$TARGET_VERSION"
 	fi
+	[ -n "$MDIR" ] || trap - INT TERM
 }
 
 # restore_data BACKUP: replace data/ with the one in BACKUP
@@ -1973,8 +2020,46 @@ EOF
 	fi
 
 	mkdir -p "$INSTALL_DIR/$UPDATES_SUBDIR"
-	printf '{"enabled":%s,"policy":"minor","schedule":"nightly around 04:00","manager":"%s"}\n' \
-		"$AUTO_UPDATE" "$manager" >"$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+	write_settings "$AUTO_UPDATE" "$manager"
+}
+
+# write_settings ENABLED MANAGER: what's set, for Docktrine to show
+write_settings() {
+	printf '{"enabled":%s,"policy":"minor","schedule":"%s","manager":"%s"}\n' \
+		"$1" "$(json_escape "$(update_schedule "$2")")" "$2" >"$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+}
+
+# refresh_schedule: writes the settings again, as the timer may have been
+# changed since the installer ran
+refresh_schedule() {
+	local file="$INSTALL_DIR/$UPDATES_SUBDIR/settings.json" enabled manager
+	[ -f "$file" ] || return 0
+	enabled="$(sed -n 's/.*"enabled":\(true\|false\).*/\1/p' "$file")"
+	manager="$(sed -n 's/.*"manager":"\([a-z]*\)".*/\1/p' "$file")"
+	[ -z "$enabled" ] || [ -z "$manager" ] || write_settings "$enabled" "$manager"
+}
+
+# update_schedule MANAGER: when nightly updates run, for the UI: the timer's
+# own time, also when a drop-in changed it, with its time zone. Anything but
+# one time a day is shown as systemd writes it.
+update_schedule() {
+	local at="" zone calendar=""
+	zone="$(date +%Z)"
+	if [ "$1" = systemd ]; then
+		calendar="$(systemctl show docktrine-update.timer -p TimersCalendar 2>/dev/null |
+			sed -n 's/.*OnCalendar=\(.*\) ; next_elapse=.*/\1/p' | paste -sd ';' - | sed 's/;/; /g')" || true
+		at="$(printf '%s\n' "$calendar" |
+			sed -n 's/^\*-\*-\* \([0-9][0-9]:[0-9][0-9]\)\(:00\)\{0,1\}\( [A-Za-z_/+0-9-]*\)\{0,1\}$/\1\3/p')"
+		if [ -n "$calendar" ] && [ -z "$at" ]; then
+			printf 'on the schedule %s' "$calendar"
+			return 0
+		fi
+	fi
+	case "$at" in
+	"") printf 'nightly around 04:00 %s' "$zone" ;;
+	*" "*) printf 'nightly around %s' "$at" ;;
+	*) printf 'nightly around %s %s' "$at" "$zone" ;;
+	esac
 }
 
 # save_updater: <dir>/install.sh becomes this release's installer. Piped
@@ -1998,15 +2083,16 @@ save_updater() {
 	mv "$tmp" "$dest"
 }
 
-# write_status OUTCOME MESSAGE [VERSION]: what the last update run did, for
+# write_status OUTCOME MESSAGE [VERSION] [STOPS_AT]: what the last update run did, for
 # Docktrine to show. Outcomes: current, waiting, updating, updated, failed,
 # rolled_back.
 write_status() {
 	local dir="$INSTALL_DIR/$UPDATES_SUBDIR" tmp
+	STATUS_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	mkdir -p "$dir" 2>/dev/null || return 0
 	tmp="$(mktemp "$dir/.status.XXXXXX" 2>/dev/null)" || return 0
-	printf '{"at":"%s","outcome":"%s","message":"%s","version":"%s","by":"%s"}\n' \
-		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(json_escape "$2")" "${3:-}" "$(json_escape "$UPDATE_BY")" >"$tmp"
+	printf '{"at":"%s","outcome":"%s","message":"%s","version":"%s","by":"%s"%s}\n' \
+		"$STATUS_AT" "$1" "$(json_escape "$2")" "${3:-}" "$(json_escape "$UPDATE_BY")" "${4:+,\"stops_at\":\"$4\"}" >"$tmp"
 	chmod 644 "$tmp"
 	mv "$tmp" "$dir/status.json"
 }
@@ -2059,6 +2145,7 @@ auto_update() {
 	fi
 	detect_install
 	[ "$INSTALLED" -eq 1 ] || die "There's no Docktrine install in $INSTALL_DIR."
+	refresh_schedule
 
 	local request="$INSTALL_DIR/$UPDATES_SUBDIR/request" requested=0
 	if [ -f "$request" ]; then
@@ -2121,7 +2208,8 @@ roll_back() {
 	if [ -n "$MDIR" ]; then
 		# A migration: a killed rollback is finished by the next run
 		put_back_docktrine || die "$TARGET_VERSION didn't become healthy, and going back failed too. Your sites are still on NPM." "Restore $BACKUP by hand."
-		UNATTENDED=0 die "Docktrine $TARGET_VERSION didn't become healthy, so it's back on ${CURRENT_VERSION:-$CURRENT_IMAGE}." "Your sites were on NPM all along."
+		write_status rolled_back "$TARGET_VERSION didn't become healthy, so Docktrine went back to ${CURRENT_VERSION:-$CURRENT_IMAGE}." "${CURRENT_VERSION:-}"
+		UNATTENDED=0 ANNOUNCED=0 die "Docktrine $TARGET_VERSION didn't become healthy, so it's back on ${CURRENT_VERSION:-$CURRENT_IMAGE}." "Your sites were on NPM all along."
 	fi
 	warn "Rolling back to ${CURRENT_VERSION:-$CURRENT_IMAGE}"
 	compose down >>"$LOG_FILE" 2>&1 || true
@@ -2129,7 +2217,7 @@ roll_back() {
 	local failed="$INSTALL_DIR/data.failed-$TARGET_VERSION-$(date +%Y%m%d-%H%M%S)"
 	if mv "$INSTALL_DIR/data" "$failed" && tar -C "$INSTALL_DIR" -xzf "$BACKUP" data .env && start; then
 		write_status rolled_back "$TARGET_VERSION didn't become healthy, so Docktrine went back to ${CURRENT_VERSION:-$CURRENT_IMAGE}. Its data is in $failed." "${CURRENT_VERSION:-}"
-		UNATTENDED=0 die "$TARGET_VERSION didn't become healthy; rolled back to ${CURRENT_VERSION:-$CURRENT_IMAGE}."
+		UNATTENDED=0 ANNOUNCED=0 die "$TARGET_VERSION didn't become healthy; rolled back to ${CURRENT_VERSION:-$CURRENT_IMAGE}."
 	fi
 	write_status failed "$TARGET_VERSION didn't become healthy, and rolling back failed too. Restore $BACKUP by hand." "$TARGET_VERSION"
 }

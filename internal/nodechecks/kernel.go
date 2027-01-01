@@ -56,11 +56,17 @@ const oldKernel = 180 * 24 * time.Hour
 var (
 	isoDate  = regexp.MustCompile(`\b(20\d\d-\d\d-\d\d)\b`)
 	wordDate = regexp.MustCompile(`\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (20\d\d)\b`)
-	unixDate = regexp.MustCompile(`\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(\d{1,2}) \d\d:\d\d:\d\d (?:[A-Z]+ )?(20\d\d)\b`)
+	// NixOS's, in seconds. Shorter ones are the 1980 of a build without a date
+	epochDate = regexp.MustCompile(`@([1-9]\d{9})\b`)
+	unixDate  = regexp.MustCompile(`\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +(\d{1,2}) \d\d:\d\d:\d\d (?:[A-Z]+ )?(20\d\d)\b`)
 )
 
 // kernelBuilt is the day in what `uname -v` says.
 func kernelBuilt(version string) (time.Time, bool) {
+	if m := epochDate.FindStringSubmatch(version); m != nil {
+		at, err := strconv.ParseInt(m[1], 10, 64)
+		return time.Unix(at, 0).UTC(), err == nil
+	}
 	layout, day := "", ""
 	if m := isoDate.FindString(version); m != "" {
 		layout, day = time.DateOnly, m

@@ -108,7 +108,7 @@ WireGuard network whose owner may connect to the environment (the
 ```
 
 - To everyone else the hostname looks unknown, over HTTP/1.1, 2 and 3:
-  the same "No app here" page (or closed connection) as a name with no
+  the same plain 404 page (or closed connection) as a name with no
   route. The name and its certificate stay public.
 - Devices find it through the network's DNS, which answers it with the
   gateway's address on the network. Wildcard hostnames aren't in that DNS.
@@ -395,7 +395,8 @@ environments:
 - Deploying the list with a port less closes it again, and cuts what's open.
 - It needs [host access](access.md#host-access) (`apps.deploy_host`) to deploy.
 - It opens nothing in the node's own firewall. If ufw refuses the port, allow
-  it there too.
+  it there too. NixOS's firewall is on by default: add the port to
+  `networking.firewall.allowedTCPPorts` (or `allowedUDPPorts`).
 - To reach another app, use [`uses:`](#private-services) instead.
 
 ## Managed databases

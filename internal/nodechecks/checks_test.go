@@ -115,6 +115,8 @@ func TestKernels(t *testing.T) {
 		"#1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 11:32:04 +0000":      "2026-12-03",
 		"#1 SMP PREEMPT_DYNAMIC Tue Nov  4 08:11:20 EST 2025":         "2025-11-04",
 		"#1-NixOS SMP PREEMPT_DYNAMIC Tue Jan  1 00:00:00 UTC 1980":   "",
+		"#1-NixOS SMP PREEMPT_DYNAMIC @1798600000":                    "2026-12-30",
+		"#1-NixOS SMP PREEMPT_DYNAMIC @315532800":                     "",
 		"#1 SMP": "",
 	} {
 		got := ""

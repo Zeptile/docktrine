@@ -65,12 +65,15 @@ const (
 	// The primary that a managed database had before a promotion hasn't been
 	// seen stopped. The subject is the database's name
 	AlertDatabaseFence = "database-fence"
+	// Docktrine is about to be updated, or was: an event. The subject is
+	// "Docktrine"
+	AlertDocktrineUpdate = "docktrine-update"
 )
 
 // SourceAlertKinds are the kinds above.
 var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertNodeSecurity, AlertContainerLooser, AlertAuditChain,
 	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
-	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections}
+	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections, AlertDocktrineUpdate}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }

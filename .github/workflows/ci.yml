@@ -67,7 +67,21 @@ jobs:
           sudo chmod 666 /dev/kvm
           docker run --rm --device /dev/kvm -v "$PWD:/work:ro" \
             -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false\nsystem-features = kvm nixos-test' \
-            nixos/nix:2.36.1 nix build path:/work#checks.x86_64-linux.node --no-update-lock-file --no-link -L
+            nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 \
+            nix build path:/work#checks.x86_64-linux.node --no-update-lock-file --no-link -L
+
+  # GitHub's ARM64 runners have no KVM for the VMs: only build the node's system
+  nixos-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build a NixOS node
+        run: |
+          docker run --rm -v "$PWD:/work:ro" \
+            -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsandbox = false' \
+            nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 \
+            nix build path:/work#checks.aarch64-linux.node.nodes.node.system.build.toplevel --no-update-lock-file --no-link -L
 
   # The CLI's Nix package. A changed go.mod or go.sum needs a new vendorHash in
   # nix/cli.nix: the failure says which

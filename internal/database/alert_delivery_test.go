@@ -213,3 +213,25 @@ func TestAlertsUpgrade(t *testing.T) {
 		t.Errorf("after the upgrade: %+v", open)
 	}
 }
+
+// The end of an update comes minutes after its start, and doesn't wait for
+// a summary as other kinds do.
+func TestUpdateNewsIsNotHeldBack(t *testing.T) {
+	db, _ := openTestDB(t)
+	c := addChannel(t, db, AlertChannel{Name: "all"})
+	now := time.Now().UTC()
+	for i, want := range []int{2, 1} {
+		must(t, db.RecordEvent(AlertDocktrineUpdate, "Docktrine", AlertInfo, "x"))
+		must(t, db.RecordEvent(AlertNewAdmin, "kim", AlertInfo, "x"))
+		at := now.Add(time.Duration(i) * 2 * time.Minute)
+		must(t, db.GroupAlerts(c.ID, at, 5*time.Minute))
+		due, err := db.DueAlertDeliveries(c.ID, at)
+		must(t, err)
+		if len(due) != want {
+			t.Errorf("round %d: %d deliveries, want %d: %+v", i, len(due), want, due)
+		}
+		for _, d := range due {
+			must(t, db.FinishAlertAttempt(d.ID, "", false, at))
+		}
+	}
+}
