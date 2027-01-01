@@ -268,7 +268,7 @@ function renderHome() {
   <section class="hero">
     <div class="wrap hero-grid">
       <div>
-        <span class="eyebrow"><span class="light light-live"></span> Self-hosted · open source · MIT</span>
+        <span class="eyebrow"><span class="light light-live"></span> Self-hosted · open source · Apache-2.0</span>
         <h1>Your servers.<br>One file.<br><em>One command.</em></h1>
         <p class="lede">Docktrine turns <strong>the Docker machines you already have</strong> into a small platform. Run <code>docktrine deploy</code> and your app is built, shipped and live on its own HTTPS hostname, behind a load balancer, a firewall and a private network that are already there.</p>
         <div class="hero-ctas">
@@ -507,7 +507,7 @@ function footer() {
   return `<footer class="footer"><div class="wrap">
     <a class="brand" href="#/" style="font-size:18px"><img src="favicon.svg" alt="" width="22" height="22"> Docktrine</a>
     <a href="#/docs/gateway">Docs</a><a href="#/api">API</a><a href="${REPO}/releases">Releases</a><a href="${REPO}/issues">Issues</a>
-    <span class="sp">MIT licensed · <a href="${REPO}">github.com/Zeptile/docktrine</a></span>
+    <span class="sp">Apache-2.0 licensed · <a href="${REPO}">github.com/Zeptile/docktrine</a></span>
   </div></footer>`;
 }
 
