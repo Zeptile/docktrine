@@ -561,6 +561,14 @@ install_sshd() {
 	fi
 }
 
+# sshd_config: what sshd goes by, one setting per line, for Docktrine's user
+# where it can tell. OpenSSH 10 writes the names as HostKey, older ones as
+# hostkey: here they're always in lower case.
+sshd_config() {
+	{ "$SSHD" -T -C "user=$SSH_USER,host=docktrine,addr=127.0.0.1" 2>/dev/null || "$SSHD" -T 2>/dev/null || true; } |
+		awk '{ name = $1; sub(/^[^ ]+/, ""); print tolower(name) $0 }'
+}
+
 # host_keys: the public keys sshd answers with, one per line. Its
 # configuration says where they are; if it can't be read, they're looked for
 # in the usual place.
@@ -573,7 +581,7 @@ host_keys() {
 			ssh-keygen -y -P "" -f "$key" 2>/dev/null </dev/null || continue
 		fi
 		found=1
-	done < <("$SSHD" -T 2>/dev/null | awk '$1 == "hostkey" { print $2 }')
+	done < <(sshd_config | awk '$1 == "hostkey" { print $2 }')
 	[ -n "$found" ] || cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
 }
 
@@ -612,7 +620,7 @@ setup_sshd() {
 	fi
 
 	local config
-	config="$("$SSHD" -T -C "user=$SSH_USER,host=docktrine,addr=127.0.0.1" 2>/dev/null || "$SSHD" -T 2>/dev/null || true)"
+	config="$(sshd_config)"
 	SSH_PORT="$(printf '%s\n' "$config" | awk '$1 == "port" { print $2; exit }')"
 	SSH_PORT="${SSH_PORT:-22}"
 
