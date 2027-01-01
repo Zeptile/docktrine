@@ -98,7 +98,15 @@ Change one only with the reason in the notes.
     - Trap: machines have a second network card, `bed` (10.0.2.15 on all of them), for `on`. Tell engines which address to use (`172.30.…`), or they may pick that one.
     - Step 3: `slow` is for all of a node's traffic. Sites joined by slow links need `tc` filters per address, which isn't built.
     - Five machines and five containers fit at once in 13 GB of free memory. Only tried on arm64.
-- [ ] **2. Engines: failures.** Garage and SeaweedFS with three copies: memory, a killed node, power cuts during writes (many rounds), a full disk, lost metadata. Garage with automatic metadata snapshots, SeaweedFS with a plan for copies of its file index. Record versions, numbers and every object lost.
+- [x] **2. Engines: failures.** Garage and SeaweedFS with three copies: memory, a killed node, power cuts during writes (many rounds), a full disk, lost metadata. Garage with automatic metadata snapshots, SeaweedFS with a plan for copies of its file index. Record versions, numbers and every object lost.
+  - **Notes (step 2):**
+    - Numbers and what Docktrine must do: [blob-storage-trial.md](blob-storage-trial.md). Later trial steps add their section there. `scripts/storage-bed/engines.sh` starts either engine on a bed.
+    - **For the user's choice (step 6):** the design's rule doesn't decide. Garage with three copies and snapshots lost all recent objects in 8 of 8 cuts of all nodes; with `metadata_fsync` and `data_fsync`, none in 34 rounds. SeaweedFS as it comes even loses them when one node is cut; with its safe settings, none in 33.
+    - Use `safe` in later steps, for both. SeaweedFS's index plan needs 4.60 (bucket owners), which was a day old.
+    - Step 3: SeaweedFS with three copies on three nodes takes no writes while one is away, so draining and upgrades need four. Garage hangs for up to 80 s when a node vanishes, and refills a new disk only after 10 minutes: wait for that before judging a drain.
+    - Step 4: Garage, safe, took 63 small objects a second. Litestream must try again for longer than 80 s.
+    - Step 7: the list of what Garage needs from Docktrine is design input. Its documented LMDB restore starts empty, and `repair blocks` at the wrong time deletes data.
+    - Traps: `volume.list` leaves out empty SeaweedFS nodes. Beds fill this machine's disk (4 beds took 35 GB in an hour). `go test ./...` fails here on `TestWriteEveryManifest` when the generated `docs/swagger.yaml` is there; a clean checkout passes.
 - [ ] **3. Engines: change.** Both again: 3 to 5 nodes while in use, sites joined by slow links, draining a node, an upgrade and going back. Check each limit named in the design against the current official docs and by trying it.
 - [ ] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.
 - [ ] **5. pgBackRest, the registry and the network.** pgBackRest and multi-gigabyte image uploads against both engines. Traffic through the WireGuard hub against direct links, with speed, latency and load on the gateway.
