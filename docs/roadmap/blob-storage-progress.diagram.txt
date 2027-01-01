@@ -22,22 +22,22 @@
 │ one interface, one shared test suite                                                     [9] │
 │ encryption and integrity checks                                                         [11] │
 │ volume backups, restore on another node, screens                                [12][13][14] │
-│ moving between backends, checked                                                        [42] │
+│ moving between backends, checked                                                        [43] │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────╯
               ▼                               ▼                                 ▼
 ╭─  Local disk ───────────╮    ╭─  Outside S3 ───────────╮    ╭─  Cluster ──────────────────╮
 │ this node            [9] │    │ any provider        [10] │    │ three copies        [32][33] │
-│ another node        [13] │    │ cluster's copy      [38] │    │ direct links            [31] │
+│ another node        [13] │    │ cluster's copy      [37] │    │ direct links            [31] │
 │                          │    │                          │    │ metadata snapshots      [34] │
 │                          │    │                          │    │ add, drain, health  [35][36] │
-│                          │    │                          │    │ upgrades                [37] │
+│                          │    │                          │    │ upgrades                [38] │
 │                          │    │                          │    │ screens, CLI, MCP       [39] │
 ╰──────────────────────────╯    ╰──────────────────────────╯    ╰──────────────────────────────╯
                       ▲                                                 ▲
 ╭─  Docktrine's data ───────────────────────╮    ╭─  Buckets for apps ───────────────────────╮
 │ registry images                       [40] │    │ buckets, keys, linking            [44][45] │
-│ pulls straight from the store         [41] │    │ browse files, public buckets      [46][47] │
-│ PostgreSQL snapshots                  [43] │    │ screens, CLI, MCP                     [48] │
+│ pulls straight from the store         [42] │    │ browse files, public buckets      [46][47] │
+│ PostgreSQL snapshots                  [41] │    │ screens, CLI, MCP                     [48] │
 ╰────────────────────────────────────────────╯    ╰────────────────────────────────────────────╯
                       ▼                                                 ▼
 ╭─  Finish ───────────────────────────────────────────────────────────────────────────────────╮

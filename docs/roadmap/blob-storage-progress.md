@@ -77,14 +77,18 @@ Change one only with the reason in the notes.
   systemd in a privileged container. Remove what you started.
 - New routes come with their permission, audit entry and API description.
   Words in the UI and docs are plain and ordinary.
-- The first step of each section merges `main` into `milestone/storage` first.
+- Steps tagged `parallel` share this machine: use ports, container and network
+  names, and a data folder with the step's number in them (port 3900 + the
+  step for the API, 5100 + the step for Vite, in place of 3999 and 5178), and
+  remove only your own.
+- The last step of each section also merges `main` into its branch.
 - This repository is public: no real server, app or hostname. A weakness in
   Docktrine found on the way goes to the user, not into comments, notes or
   pull requests.
 
 ## Trial
 
-- [ ] **1. Test bed and failure scripts.** Scripts that start 3 to 5 throwaway nodes, in containers and in virtual machines, and can kill a node, cut its power, fill its disk, slow its link and check every object against a list of checksums. Power cuts use the virtual machines: killing a container keeps what the kernel still holds in memory.
+- [ ] **1. Test bed and failure scripts.** Scripts that start 3 to 5 throwaway nodes, in containers and in virtual machines, and can kill a node, cut its power, fill its disk, slow its link and check every object against a list of checksums. Names, networks and ports take a prefix, so two beds can run side by side. Power cuts use the virtual machines: killing a container keeps what the kernel still holds in memory.
 - [ ] **2. Engines: failures.** Garage and SeaweedFS with three copies: memory, a killed node, power cuts during writes (many rounds), a full disk, lost metadata. Garage with automatic metadata snapshots, SeaweedFS with a plan for copies of its file index. Record versions, numbers and every object lost.
 - [ ] **3. Engines: change.** Both again: 3 to 5 nodes while in use, sites joined by slow links, draining a node, an upgrade and going back. Check each limit named in the design against the current official docs and by trying it.
 - [ ] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.
@@ -99,8 +103,8 @@ Change one only with the reason in the notes.
 ## Storage interface
 
 - [ ] **9. Interface and local disk.** One internal interface, with what each use needs (ranges, conditional writes, multipart) stated per backend. One shared test suite, run against local disk first.
-- [ ] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins.
-- [ ] **11. Encryption and integrity.** Data is encrypted before it leaves a node, in pieces so ranges still work. Checksums when writing and reading; a changed, shortened or swapped object is refused.
+- [ ] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins. <!-- step: parallel -->
+- [ ] **11. Encryption and integrity.** Data is encrypted before it leaves a node, in pieces so ranges still work. Checksums when writing and reading; a changed, shortened or swapped object is refused. <!-- step: parallel -->
 - [ ] **12. Volume backups on the interface.** Backups can go to a destination as well as, or in place of, the app's own node. Retention per destination; an interrupted one is never listed as good. Existing backups still restore.
 - [ ] **13. Restore on another node.** Restore an environment's backup on a different node when its own is gone. Two nodes can each hold a copy of the other's backups, without a cluster.
 - [ ] **14. Destinations and backups for people.** API, CLI, MCP and UI: destinations, where each app's backups are, how old the newest restorable one is, a plain warning when no copy is off the node, and alerts when a backup fails or is late.
@@ -108,8 +112,8 @@ Change one only with the reason in the notes.
 ## Docktrine's own database
 
 - [ ] **15. WAL mode.** Every program that opens `docktrine.db` uses the same settings. Test locking under load, checkpoints, a crash, an upgrade, the installer's tar of `data/`, and going back to the previous release with and without its backup.
-- [ ] **16. Streaming off the gateway.** `docktrine.db` streams to outside S3 or a store on other nodes, encrypted. The gateway's own disk never counts as the copy. Docktrine still starts when the destination doesn't answer.
-- [ ] **17. Recovery kit.** One encrypted file with `secret.key`, `.env`, SSH keys, the registry token key, the WireGuard gateway key and how to reach the copy. Downloaded by an admin after confirming; a reminder when what's in it has changed since.
+- [ ] **16. Streaming off the gateway.** `docktrine.db` streams to outside S3 or a store on other nodes, encrypted. The gateway's own disk never counts as the copy. Docktrine still starts when the destination doesn't answer. <!-- step: parallel -->
+- [ ] **17. Recovery kit.** One encrypted file with `secret.key`, `.env`, SSH keys, the registry token key, the WireGuard gateway key and how to reach the copy. Downloaded by an admin after confirming; a reminder when what's in it has changed since. <!-- step: parallel -->
 - [ ] **18. Restore with one command.** The installer takes the kit on a new machine and restores the latest version, or an earlier moment, without a running Docktrine. It checks the copy before starting. Nodes reconnect and running apps are left alone.
 - [ ] **19. Shutting out the old gateway.** After a restore, new WireGuard and SSH keys on every node (the gateway's key can't be rotated today), the counter raised, and nodes that were away switched before use. Test the old gateway coming back with and without access to the copy.
 - [ ] **20. Alerts and age of the copy.** An alert when streaming stops or falls behind, the time of the newest restorable version, and a warning when there is no copy or no current kit. <!-- step: parallel -->
@@ -129,27 +133,27 @@ Change one only with the reason in the notes.
 
 ## The cluster
 
-- [ ] **31. Direct links between storage nodes.** WireGuard straight between nodes that can reach each other, and through the gateway when they can't, switching by itself. The isolation rules still hold, tested with what must be refused.
-- [ ] **32. Create a cluster.** Three or more nodes the user picks, each with a disk or directory, a limit and a site, and three copies. Checks before starting; fewer than three is refused, with the alternatives named. The engine's image by digest, from its publisher.
-- [ ] **33. The cluster as a backend.** The shared suite passes against it, also with one node down.
-- [ ] **34. Metadata snapshots.** Automatic on every node, checked, with a tested restore, and an alert when they stop.
-- [ ] **35. Add, drain and replace nodes.** While in use. A node is only let go once its data has three copies elsewhere. An interrupted change continues or goes back.
-- [ ] **36. Health.** Scrub and repair, which data is at risk and why, and days until full per node and site. Alerts for each, and writes stop before a disk is full.
-- [ ] **37. Engine upgrades.** One node at a time, each healthy before the next, with a way back, or a clear no where the engine has none.
-- [ ] **38. The outside copy.** Everything in the cluster is copied continuously to outside S3 or another store, and deleted files are kept there for a set time. Restore a whole cluster or one bucket from it. The lag is shown.
+- [ ] **31. Direct links between storage nodes.** WireGuard straight between nodes that can reach each other, and through the gateway when they can't, switching by itself. The isolation rules still hold, tested with what must be refused. <!-- step: parallel -->
+- [ ] **32. Create a cluster.** Three or more nodes the user picks, each with a disk or directory, a limit and a site, and three copies. Checks before starting; fewer than three is refused, with the alternatives named. The engine's image by digest, from its publisher. <!-- step: parallel -->
+- [ ] **33. The cluster as a backend.** The cluster uses the direct links of step 31. The shared suite passes against it, also with one node down.
+- [ ] **34. Metadata snapshots.** Automatic on every node, checked, with a tested restore, and an alert when they stop. <!-- step: parallel -->
+- [ ] **35. Add, drain and replace nodes.** While in use. A node is only let go once its data has three copies elsewhere. An interrupted change continues or goes back. <!-- step: parallel -->
+- [ ] **36. Health.** Scrub and repair, which data is at risk and why, and days until full per node and site. Alerts for each, and writes stop before a disk is full. <!-- step: parallel -->
+- [ ] **37. The outside copy.** Everything in the cluster is copied continuously to outside S3 or another store, and deleted files are kept there for a set time. Restore a whole cluster or one bucket from it. The lag is shown. <!-- step: parallel -->
+- [ ] **38. Engine upgrades.** One node at a time, each healthy before the next, with a way back, or a clear no where the engine has none.
 - [ ] **39. The cluster for people.** Screens, CLI and MCP for steps 31 to 38, with a plain warning when there is no outside copy.
 
 ## What moves onto it
 
-- [ ] **40. Registry images on the interface.** Blobs go through the interface, local disk staying the default. Large uploads continue after an interruption. Cleanup waits for as long as the database can be restored.
-- [ ] **41. Pulls straight from the store.** Access is checked first, then the node gets a short-lived link. Without a reachable store, a deploy uses images already on the nodes and says clearly when it can't.
-- [ ] **42. Moving between backends.** Backups, images and streams move from any backend to another while in use. The old copy is removed only after every object was compared. Can be stopped, continued and undone.
-- [ ] **43. PostgreSQL snapshots.** The store as a built-in target in place of typed-in S3 settings. Refused, or clearly warned about, when the only copy would be on the database's own node.
+- [ ] **40. Registry images on the interface.** Blobs go through the interface, local disk staying the default. Large uploads continue after an interruption. Cleanup waits for as long as the database can be restored. <!-- step: parallel -->
+- [ ] **41. PostgreSQL snapshots.** The store as a built-in target in place of typed-in S3 settings. Refused, or clearly warned about, when the only copy would be on the database's own node. <!-- step: parallel -->
+- [ ] **42. Pulls straight from the store.** Access is checked first, then the node gets a short-lived link. Without a reachable store, a deploy uses images already on the nodes and says clearly when it can't.
+- [ ] **43. Moving between backends.** Backups, images and streams move from any backend to another while in use. The old copy is removed only after every object was compared. Can be stopped, continued and undone.
 
 ## Storage for apps
 
 - [ ] **44. Buckets and keys.** Keys with read or write rights per bucket, quotas and expiry rules. A bucket with files in it isn't deleted without confirming.
-- [ ] **45. Linking.** A bucket linked to an app, with a key of its own as a secret, the way databases are linked. Outside S3 links the same way. Before linking, show what each supports.
+- [ ] **45. Linking.** A bucket linked to an app, with a key of its own as a secret, the way databases are linked. Outside S3 links the same way. Before linking, show what each supports. <!-- step: parallel -->
 - [ ] **46. Browse files.** List, upload, download and delete, with large files and many files, in the API and UI. A file from a bucket can't run script on Docktrine's own address. <!-- step: parallel -->
 - [ ] **47. Public buckets.** A hostname with TLS through the load balancer, read only, with the firewall and rate limits. Going back to private takes effect at once. <!-- step: parallel -->
 - [ ] **48. Buckets for people.** The remaining screens, CLI and MCP tools, and a guide: S3-compatible, without versioning, object lock, bucket policies and ACLs, or conditional writes where the engine lacks them.
