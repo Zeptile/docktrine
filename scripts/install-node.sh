@@ -576,13 +576,13 @@ host_keys() {
 	local key found=""
 	while read -r key; do
 		if [ -r "$key.pub" ]; then
-			cat "$key.pub"
+			awk 1 "$key.pub" # ends the line if the file doesn't
 		else
 			ssh-keygen -y -P "" -f "$key" 2>/dev/null </dev/null || continue
 		fi
 		found=1
 	done < <(sshd_config | awk '$1 == "hostkey" { print $2 }')
-	[ -n "$found" ] || cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+	[ -n "$found" ] || awk 1 /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
 }
 
 setup_sshd() {
