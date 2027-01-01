@@ -66,6 +66,7 @@ var alertKinds = []AlertKind{
 	{database.AlertKeyNoOwner, "An API key has no owner, and can do everything"},
 	{database.AlertSignIn, "Repeated failed sign-ins from one address, or for one user"},
 	{database.AlertAuditChain, "The audit log was changed outside Docktrine"},
+	{database.AlertDocktrineUpdate, "Docktrine is about to be updated, was updated, or the update failed"},
 	{database.AlertHeartbeat, "The heartbeat doesn't reach its monitor"},
 	{database.AlertChannelFailing, "Another channel can't be reached"},
 }

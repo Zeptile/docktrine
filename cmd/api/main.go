@@ -362,6 +362,7 @@ func main() {
 	handler.SetAlerts(deliverer)
 	handler.SetHeartbeatPinger(heartbeat)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
+	handler.StartUpdateNews(context.Background())
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())
 	handler.StartWAFCandidates(context.Background())

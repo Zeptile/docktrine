@@ -131,7 +131,7 @@
       {#if !info.updater}
         Updates aren't set up here: run the installer again to turn them on.
       {:else if info.settings?.enabled}
-        Patch and minor releases install nightly around 04:00.
+        Patch and minor releases install {info.settings.schedule || "nightly around 04:00"}.
       {:else}
         Nightly updates are off; run the installer with <code>--auto-update</code> to turn them on.
       {/if}
