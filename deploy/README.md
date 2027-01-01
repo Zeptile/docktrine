@@ -280,8 +280,7 @@ connects. Without the module it says what to add, and changes nothing.
   `virtualisation.docker.daemon.settings.live-restore` is on. Once it's off,
   apps with `sandbox: gvisor` don't start there.
 - **Node checks:** AppArmor stays a warning, as Docker on NixOS doesn't put
-  containers under it. The kernel's age and whether an update waits for a
-  reboot show as unknown.
+  containers under it. Whether an update waits for a reboot shows as unknown.
 - Only nodes: the gateway's installer doesn't support NixOS.
 
 ### gVisor
