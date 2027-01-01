@@ -97,12 +97,14 @@ let
         (lib.fileset.fileFilter (f: f.hasExt "go") ../wg)
       ]) (lib.fileset.unions [
         # Docktrine's side of it
+        ../internal/wgnet/connect
         ../internal/wgnet/hub
+        ../internal/wgnet/userspace
         (lib.fileset.fileFilter (f: lib.hasSuffix "_test.go" f.name) ../.)
       ]);
     };
     # After changing go.mod or go.sum: the failed build says the right one
-    vendorHash = "";
+    vendorHash = "sha256-1iQGLtuLcXVluCV9EHZEhH3Lu1Gey6X+vJFZWwmYsC0=";
     subPackages = [ "wg" ];
     env.CGO_ENABLED = 0;
     doCheck = false;
