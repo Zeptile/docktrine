@@ -135,10 +135,7 @@ in
   nodes.gateway = {
     networking.firewall.allowedTCPPorts = [ 3000 ];
     networking.firewall.allowedUDPPorts = [ 51820 ];
-    environment.systemPackages = [
-      pkgs.python3
-      pkgs.wireguard-tools
-    ];
+    environment.systemPackages = [ pkgs.wireguard-tools ];
   };
 
   nodes.node = {
@@ -189,7 +186,7 @@ in
         "ip addr add 10.88.0.1/16 dev wg0",
         "ip link set wg0 up",
     )
-    gateway.succeed("systemd-run --unit=join-server -p Environment=PATH=/run/current-system/sw/bin python3 ${server}")
+    gateway.succeed("systemd-run --unit=join-server -p Environment=PATH=/run/current-system/sw/bin ${pkgs.python3}/bin/python3 ${server}")
     gateway.wait_for_open_port(3000)
     node.wait_for_unit("docker.service")
     node.wait_for_unit("sshd.service")
