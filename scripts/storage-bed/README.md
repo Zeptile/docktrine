@@ -1,0 +1,68 @@
+# Storage test bed
+
+Three to five throwaway nodes on this machine, the failures to try on them,
+and a check of every object against a list of checksums. For the
+[storage layer](../../docs/roadmap/blob-storage.md), and anything else that
+must not lose data.
+
+```sh
+export PREFIX=storage-2                    # a bed of your own
+scripts/storage-bed/bed.sh up vms 3        # or: up containers 5
+scripts/storage-bed/bed.sh selftest        # does every failure do what it says?
+
+export AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=…
+scripts/storage-bed/bed.sh objects put -s3 http://172.30.2.11:3900/files -list written -for 60s &
+sleep 20; scripts/storage-bed/bed.sh cut 1 2
+wait; scripts/storage-bed/bed.sh start 1 2
+scripts/storage-bed/bed.sh objects check -s3 http://172.30.2.13:3900/files -list written
+
+scripts/storage-bed/bed.sh down            # and `clean`, when no bed is needed again
+```
+
+The commands and settings are at the top of [`bed.sh`](bed.sh).
+
+## The nodes
+
+Each has Docker, and `/data`, a disk of its own (4 GB). They are at `.11` to
+`.15` of the bed's network, which this machine reaches directly, so no port
+is opened here. The number at the end of `PREFIX` picks the network:
+`storage-2` is on `172.30.2.0/24`.
+
+- **Containers** are Docker in Docker, privileged, and up in 10 seconds.
+- **Virtual machines** are Debian 13 in QEMU, each in a container with only
+  `/dev/kvm`, `/dev/net/tun` and `NET_ADMIN`. They are up in 20 seconds, after
+  about 2 minutes the first time, and take 1 GB of memory each. Written for
+  amd64 too, but only tried on arm64.
+
+`on`, `kill`, `fill` and the rest are the same for both.
+
+## The failures
+
+| Command | What happens | What it isn't |
+| --- | --- | --- |
+| `kill` | Every process stops at once. All that was written is kept, also what wasn't synced. | A power cut |
+| `cut` | The machine is gone in mid-write. What its kernel still held in memory is lost. Only for virtual machines. | A disk that loses its own cache: what the machine's kernel had sent to the disk is kept. |
+| `stop` | An orderly shutdown. | |
+| `fill` | `/data` has no room left, or only so many MB. | The node's other disk, with Docker's images, stays as it was. |
+| `slow` | Delay, and if given a speed and a loss, each way: 50 ms is 100 ms there and back. It stays after a restart. | A slow link to only some nodes: it is for all traffic of the node, this machine's too. |
+| `unplug` | Everything is dropped, without a word to the other side. `on` still works. | A closed port, which answers at once |
+
+Measured with the self-test, files being written with no sync: 32,766 of
+66,597 were lost in a power cut, and none of 88,876 in a container's kill.
+
+## Checking objects
+
+`objects put` lists an object only once the store has confirmed it, so
+everything on the list must still be there. `objects check` reads them all:
+
+- **missing** or **changed**: lost.
+- **unreadable**: the store gave an error or no answer, so nothing is known
+  yet. After 20 in a row it gives up, and says how many it didn't check.
+
+It exits with an error unless every object is good. `-dir` uses a directory
+in place of S3; the program is also on each node for that, and `-list -`
+keeps the list here when the node is about to die:
+
+```sh
+bed.sh on 1 objects put -dir /data/files -sync -list - -for 60s >written
+```

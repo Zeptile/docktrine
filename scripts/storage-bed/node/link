@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# The node's link, both ways. What is set survives a restart of the node.
+#
+#   link slow DELAY [RATE] [LOSS]   # as tc netem takes them: 50ms 20mbit 1%
+#   link down                       # everything is dropped, as with no cable
+#   link up                         # back to normal
+#   link show
+#   link restore                    # what was set before the restart
+set -euo pipefail
+
+state=/var/lib/bed-link
+# A virtual machine's cable is its tap; a container's is eth0
+dev=eth0
+[ ! -e /sys/class/net/tap0 ] || dev=tap0
+
+clear_link() {
+	tc qdisc del dev $dev root 2>/dev/null || true
+	tc qdisc del dev $dev ingress 2>/dev/null || true
+	ip link del ifb0 2>/dev/null || true
+}
+
+shape() { # shape NETEM-ARGUMENTS...
+	clear_link
+	tc qdisc add dev $dev root netem "$@"
+	# What comes in can't be queued, so it goes through a device that can
+	ip link add ifb0 type ifb
+	ip link set ifb0 up
+	tc qdisc add dev ifb0 root netem "$@"
+	tc qdisc add dev $dev handle ffff: ingress
+	tc filter add dev $dev parent ffff: protocol all matchall action mirred egress redirect dev ifb0
+}
+
+set_link() {
+	case "$1" in
+	slow)
+		# A long link holds more packets; a narrow one must not queue for minutes
+		local limit=100000
+		[ -z "${3:-}" ] || limit=1000
+		shape limit $limit delay "$2" ${3:+rate "$3"} ${4:+loss "$4"}
+		;;
+	down) shape loss 100% ;;
+	up) clear_link ;;
+	*) echo "link: $1?" >&2; return 2 ;;
+	esac
+}
+
+case "${1:-show}" in
+show) cat $state 2>/dev/null || echo up ;;
+restore) [ ! -e $state ] || set_link $(cat $state) ;;
+*)
+	# Half a slow link is worse than none
+	trap 'clear_link; echo up >$state' EXIT
+	set_link "$@"
+	trap - EXIT
+	echo "$*" >$state
+	;;
+esac

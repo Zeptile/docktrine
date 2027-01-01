@@ -87,6 +87,10 @@ the restores five times as fast. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 
+For power cuts, full disks, slow links and a check of what was lost, there is
+the [storage test bed](../scripts/storage-bed/README.md): three to five nodes,
+as containers or virtual machines.
+
 The pages are in `web/src/lib/components/databases`, and what they say of a
 database's state in `web/src/lib/databases.ts`. How they are
 laid out, and why, is in [the design](roadmap/managed-databases.md#screens).

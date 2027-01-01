@@ -88,7 +88,16 @@ Change one only with the reason in the notes.
 
 ## Trial
 
-- [ ] **1. Test bed and failure scripts.** Scripts that start 3 to 5 throwaway nodes, in containers and in virtual machines, and can kill a node, cut its power, fill its disk, slow its link and check every object against a list of checksums. Names, networks and ports take a prefix, so two beds can run side by side. Power cuts use the virtual machines: killing a container keeps what the kernel still holds in memory.
+- [x] **1. Test bed and failure scripts.** Scripts that start 3 to 5 throwaway nodes, in containers and in virtual machines, and can kill a node, cut its power, fill its disk, slow its link and check every object against a list of checksums. Names, networks and ports take a prefix, so two beds can run side by side. Power cuts use the virtual machines: killing a container keeps what the kernel still holds in memory.
+  - **Notes (step 1):**
+    - `scripts/storage-bed/bed.sh`; its [README](../../scripts/storage-bed/README.md) says what each failure is and isn't. `PREFIX=storage-<step>` also picks the network, `172.30.<step>.0/24`. Run `selftest` once on a new bed. `down` when done, and `clean` when no other bed is needed.
+    - No ports are opened on this machine: nodes have addresses it reaches directly.
+    - Decided: `kill` on a virtual machine finishes its writes first, so it means the same as on a container. Only `cut` loses what wasn't synced.
+    - A cut keeps what the machine had already sent to its disk, so it doesn't imitate a disk that loses its own cache. Say so in step 2's findings.
+    - Trap: Versity Gateway confirms before the data is on the disk: 3,299 of 10,462 confirmed objects were lost in one cut. As the stand-in for outside S3, don't cut its own node.
+    - Trap: machines have a second network card, `bed` (10.0.2.15 on all of them), for `on`. Tell engines which address to use (`172.30.…`), or they may pick that one.
+    - Step 3: `slow` is for all of a node's traffic. Sites joined by slow links need `tc` filters per address, which isn't built.
+    - Five machines and five containers fit at once in 13 GB of free memory. Only tried on arm64.
 - [ ] **2. Engines: failures.** Garage and SeaweedFS with three copies: memory, a killed node, power cuts during writes (many rounds), a full disk, lost metadata. Garage with automatic metadata snapshots, SeaweedFS with a plan for copies of its file index. Record versions, numbers and every object lost.
 - [ ] **3. Engines: change.** Both again: 3 to 5 nodes while in use, sites joined by slow links, draining a node, an upgrade and going back. Check each limit named in the design against the current official docs and by trying it.
 - [ ] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.

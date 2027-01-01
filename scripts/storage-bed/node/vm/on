@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs a command on the node, over a network card of its own, so it works
+# while the node's link is down.
+exec ssh -i /base/key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+	-o LogLevel=ERROR -o ConnectTimeout=5 -o ServerAliveInterval=5 \
+	root@127.0.0.1 "$(printf '%q ' "$@")"
