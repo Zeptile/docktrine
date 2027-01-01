@@ -1,92 +1,244 @@
-# Milestone 6: Distributed blob storage
+# Milestone 6: The storage layer
 
-**Status:** planned · **Depends on:** [load balancer](load-balancer.md),
+**Status:** next · **Depends on:** [load balancer](load-balancer.md),
 [managed databases](managed-databases.md) · **Used by:**
-[static hosting](static-hosting.md), [compute queue](compute-queue.md)
+[static hosting](static-hosting.md), [compute queue](compute-queue.md) ·
+**Steps:** [progress](blob-storage-progress.md)
 
-The same idea as managed databases, for files. Docktrine runs a blob
-storage service across your nodes and exposes an object storage API. Data
-is sharded and spread over several nodes, so it survives a disk or a node
-failing. Buckets, keys and usage are managed from the UI, the CLI, the API
-and MCP.
+One storage layer that Docktrine uses for its own database, backups and
+images, and that apps use for buckets and SQLite. It is for anyone who runs
+apps on their own servers, from one machine to many, and grows by adding
+nodes.
+
+This is the design to start from. Claims about other programs are marked as
+such until the trial has checked them. Step 6 adds the findings, and step 7
+settles the [open questions](#open-questions).
 
 ## Why
 
-- Apps need somewhere to put uploads, media, exports and backups. Today
-  that is a volume on one node: lost with the node, and it pins the app to
-  that node.
-- Docktrine's own backups (volumes, database snapshots) need an off-node
-  home. Blob storage gives them one without a cloud account.
-- Nodes usually have spare disk. Pooling it gives one large, redundant
-  store.
+- **Docktrine itself is the weak spot.** Its database is on the gateway's
+  disk. If that is lost, so are the apps' settings, secrets and nodes.
+- **Volume backups stay on the app's own node** and are lost with it.
+- **An app with SQLite can't leave its node.** An environment with one replica
+  [never moves by itself](../routes.md#when-a-node-goes-away), because its
+  data is there.
+- **Apps need a place for files** that isn't a volume on one machine.
 
-## Goals
+## Rules
 
-- **S3-compatible API** first, since nearly every app and library speaks it.
-  Buckets, objects, multipart uploads, presigned URLs, versioning,
-  lifecycle rules.
-- **Spread across nodes.** Storage nodes are picked from Docktrine's nodes,
-  with a disk or directory on each and a capacity limit.
-- **Sharding and placement.** Objects are split and placed by a placement
-  map, aware of nodes and, later, racks or sites. Rebalance when nodes join
-  or leave, without downtime.
-- **Data loss prevention.** Replication or erasure coding per bucket,
-  checksums on write and read, background scrubbing and repair, and a clear
-  view of what is at risk when a node is down.
-- **Access.** Access keys per app, created as secrets and linked to
-  environments like databases are. Bucket policies, public or private
-  buckets.
-- **Endpoints.** A hostname through the load balancer, with TLS, plus
-  internal endpoints for apps on the nodes.
-- **Visibility.** Usage per bucket and per node, traffic, health of each
-  shard, repair progress.
+1. Docktrine starts and can be repaired without the store. Its live database,
+   `secret.key`, `.env`, SSH keys, the WireGuard gateway key and the engine's
+   image never exist only in the store.
+2. A copy outside the cluster is part of the design: copies inside it don't
+   protect against a bug or a bad delete. The UI says plainly when there is
+   none.
+3. No live volumes, PostgreSQL data or other block storage on it. PostgreSQL
+   keeps its replicas.
+4. One machine with no cluster keeps working as today. Everything can move
+   between backends, and the old copy goes only once the new one was checked
+   to be complete.
+5. Data is never called safe unless it was checked. Docktrine shows what is at
+   risk, and how old the newest restorable copy is.
 
-## Non-goals (for now)
+## What each size gets
 
-- A POSIX file system or block storage.
-- Replication between separate Docktrine installations or regions.
-- Every corner of the S3 API (Object Lock, S3 Select, and so on) on day one.
+- **One machine:** local disk, plus outside S3 for everything that must
+  survive it.
+- **Two nodes:** each can hold a copy of the other's backups. No cluster.
+- **Three or more:** the built-in cluster, with three copies spread over
+  sites, and a continuous copy to outside S3 or another store.
 
-## How it fits
+There is never a cluster with a single copy.
 
-- A storage cluster is a resource like a database, with buckets inside it.
-- It reuses node selection, preflight checks (disk), secrets for access
-  keys, the load balancer for endpoints, and the dashboard's disk
-  projections.
-- Backups of volumes and database snapshots can target a bucket.
-- [Static hosting](static-hosting.md) (milestone 7) serves sites from
-  buckets, and the [compute queue](compute-queue.md) (milestone 8) keeps
-  job inputs and outputs in them.
+## The storage interface
 
-## Design sketch
+One internal interface with three backends: local disk (on the gateway or
+another node), outside S3, and the built-in cluster. Each use states what it
+needs, such as reading ranges, conditional writes or multipart uploads, and
+each backend what it has. One shared test suite runs against all of them.
 
-- **Build or adopt.** Candidates: MinIO, Garage (small, built for
-  self-hosted clusters of uneven nodes), SeaweedFS, Ceph RGW (powerful,
-  heavy). Garage and SeaweedFS fit Docktrine's size best. Writing our own
-  is possible, but data durability is hard to get right, so adopt first.
-- **Deployment.** One storage container per node, deployed and upgraded by
-  Docktrine, with its data on a directory or disk the user picks. Docktrine
-  manages cluster membership, layout and keys through the engine's admin
-  API.
-- **Durability settings** per bucket or cluster: number of copies, or
-  erasure coding (data + parity shards) once there are enough nodes.
+Data is encrypted before it leaves a node, in pieces, so a part can be read
+without the whole. Checksums are compared when writing and when reading. The
+keys are part of the recovery kit, or a copy could never be read again.
 
-## Phases
+### The gate
 
-1. One cluster across several nodes, S3 API, buckets and keys from the UI,
-   apps linked to buckets.
-2. Backups and database snapshots stored in a bucket.
-3. Rebalancing when nodes join or leave, scrubbing and repair views.
-4. Erasure coding, versioning and lifecycle rules.
+Litestream runs beside apps on nodes, and needs somewhere to write. Giving
+each node the key to outside S3 would let any of them read and delete
+everything, and many providers have no way to revoke a key from a program. So
+a small S3 endpoint on the gateway holds the real key, and gives each stream
+access to its own objects only. It can end that access at once, which
+[moving an app](#sqlite-apps) depends on.
+
+The cost: streams pass through the gateway, and wait while it is down. Apps
+keep running meanwhile, and their changes pile up on the node's disk. The
+trial measures how fast, and Docktrine alerts before the disk is full.
+
+## Docktrine's own database
+
+Litestream sends changes of `docktrine.db` off the gateway all the time. This
+works with outside S3 alone, before any cluster exists.
+
+- **WAL mode.** Litestream needs it, and the database doesn't set it today
+  (`internal/database/database.go`). The installer stops Docktrine before it
+  copies `data/`, so its backup stays consistent as long as the `-wal` file
+  comes along. Checkpoints become Litestream's job while it runs, and SQLite's
+  again when it doesn't. An older release must still open the file.
+- **Recovery kit.** One file, encrypted with a passphrase: `secret.key`,
+  `.env`, SSH keys, the registry token key, the WireGuard gateway key, the
+  encryption keys and how to reach the copy. The user keeps it elsewhere.
+  Docktrine remembers a fingerprint of what went in, and reminds them when it
+  has changed. `secret.key` is never kept beside the database in readable
+  form.
+- **Restore.** The installer takes the kit on a new machine, fetches the
+  database at the latest version or an earlier moment, checks it, and only
+  then starts Docktrine. Nodes reconnect. Running apps are compared with the
+  database and shown where they differ, not changed.
+- **Going back in time and images.** A restored database lists images that may
+  have been deleted since. The registry keeps deleted images for as long as
+  the database can go back.
+- **Proof.** A scheduled test restores the copy, checks it and compares it
+  with the live database. "Safe" in the UI means this test passed, and when.
+
+### Shutting out the old gateway
+
+A gateway that seemed dead can come back with the same keys as the new one.
+Two things stop it:
+
+1. **New keys.** The kit's keys only get the new gateway in. It then makes new
+   WireGuard and SSH keys and replaces the old ones on every node. A node that
+   was away is switched before it is used. Today the gateway's own WireGuard
+   key can't be rotated, so this is new work.
+2. **A counter with the copy.** Each restore raises it and starts a new
+   stream. A Docktrine that finds a higher number than its own stops changing
+   anything and says why.
+
+The counter alone isn't enough, because rule 1 lets Docktrine start when the
+copy can't be reached. The new keys cover that case. The restore also tells
+the user to replace the outside S3 key, which the old machine still has.
+
+## SQLite apps
+
+One setting in `docktrine.yaml` names the database file, or several. Litestream
+runs beside the app and the app's image isn't changed. Changes are sent within
+seconds, so **the last moments of writes can be lost** with the node. Docktrine
+says so, and shows how much.
+
+**Planned move**, between healthy nodes: stop the app, send the last changes,
+check them, restore on the other node, start, switch traffic. Nothing is lost.
+
+**Automatic move**, when the node is lost and the app opted in, built on the
+replacement of lost replicas:
+
+1. The node counts as lost, as for replicas.
+2. The gate ends the old stream's access. If it can't, nothing moves and an
+   alert says so.
+3. The last good version is restored on another node, as a new stream.
+4. The gateway sends traffic to the new copy only.
+5. When the old node returns, its copy is stopped before anything else. What
+   it wrote after the cut is kept for the user to look at.
+
+Two copies may run for a while when a node was only cut off, but only one is
+ever accepted: one has the traffic and the right to write to storage.
+
+## The cluster
+
+Runs on nodes the user picks, each with a disk or directory, a limit and a
+site. Storage nodes talk over direct WireGuard links where they can reach each
+other, and through the gateway where they can't. The
+[isolation rules](../network.md) still hold.
+
+Docktrine adds, drains and replaces nodes while in use, takes metadata
+snapshots, scrubs and repairs, and upgrades the engine one node at a time. It
+shows what is at risk and the days until full.
+
+### Choosing the engine
+
+Garage is the favourite: made for uneven nodes in different places, one
+program per node, few parts that can fail. SeaweedFS is the other candidate,
+and its file index needs its own plan for copies.
+
+To check for Garage, in its docs and by trying it:
+
+- a power cut can corrupt its metadata
+- no erasure coding, versioning, object lock, bucket policies or conditional
+  writes
+- it fills nodes unevenly past about 10 nodes per copy
+- the number of copies is hard to change later
+
+**SeaweedFS is chosen if Garage loses data in the power cut test** with three
+copies and automatic metadata snapshots. The user makes the choice after the
+trial.
+
+### The engine's licence
+
+Garage is AGPL-3.0, Docktrine isn't. They stay apart: its publisher's image,
+unmodified, in a container of its own, pinned by digest, used only over its S3
+and admin APIs. Its code is never copied, linked to or changed, and its image
+is never part of Docktrine's images or registry. Docktrine's client for the
+admin API is written from the API's documentation. The docs and the storage
+page name the engine, its licence and where its source is. The licence of
+SeaweedFS is checked in the trial.
+
+## What moves onto it
+
+- **Registry images.** Blobs are files under Docktrine's data directory today
+  (`internal/registry/store.go`). Nodes can pull them straight from the store
+  with a short-lived link, given after access was checked. When the store is
+  down, deploys use the images the nodes already have.
+- **PostgreSQL snapshots.** The store becomes a built-in target. Docktrine
+  refuses or warns when the only copy would be on the database's own node.
+
+## Storage for apps
+
+Buckets, with quotas and expiry rules, linked to apps the way databases are.
+Each app gets its own key with rights per bucket, in place of bucket policies.
+Outside S3 links the same way, and Docktrine shows what each supports first.
+People browse, upload, download and delete files. A public bucket gets a
+hostname with TLS through the load balancer.
+
+Buckets are S3-compatible. Missing, pending the trial: versioning, object
+lock, bucket policies and ACLs, and conditional writes.
+
+## Not in this milestone
+
+Erasure coding and versioning in the built-in store, block storage, POSIX
+shares, copying between separate Docktrine installs.
 
 ## Open questions
 
-- Which engine, and does it work over Docker on SSH nodes without extra
-  ports open between nodes?
-- Nodes talk over the WireGuard network from the
-  [load balancer milestone](../network.md).
-  Is its hub-and-spoke layout fast enough, or does storage need direct
-  links between nodes from the start?
-- What happens with two nodes, where erasure coding and quorum aren't
-  possible?
-- Do we expose any non-S3 API (WebDAV, a simple HTTP API)?
+Each has an answer to start from, for step 7 to confirm or change.
+
+- **How does the old copy of an app stay stopped after its node reboots?**
+  Docker would start it by itself before the gateway is heard from. Proposed:
+  apps with automatic moves are started after a boot by Docktrine's agent on
+  the node, once the gateway confirms. The cost is that they wait if the
+  gateway is down.
+- **What runs Litestream for Docktrine's own database?** Its container beside
+  Docktrine, or its library inside. Proposed: whichever the trial shows
+  recovers better from a crash.
+- **Who encrypts streams?** Litestream if it can, otherwise the gate, before
+  data goes to outside S3. Until then it is protected by WireGuard.
+- **What raises the counter safely** where a provider has no conditional
+  writes? Proposed: only the restore command writes it, and a person runs
+  that.
+- **What makes the outside copy of a cluster**, and how does it tell a wanted
+  delete from a mistake? Proposed: it can't, so deleted files stay for a set
+  time.
+- **Is the hub fast enough** as the fallback between storage nodes, on a small
+  gateway? The trial measures it.
+
+## Done when
+
+A rehearsal on throwaway machines passes, with times and data loss written
+down:
+
+1. The gateway is destroyed and rebuilt from the recovery kit and the streamed
+   database. Apps, secrets, nodes and images work again.
+2. A node running a SQLite app is killed. The app comes back on another node.
+   Then the old node returns, and nothing is corrupted or served twice.
+3. A storage node dies while being written to, is replaced, and every object
+   is checked.
+4. The whole cluster is lost and restored from the outside copy.
+5. An existing install upgrades from the previous release, moves its backups
+   and images, and can go back.

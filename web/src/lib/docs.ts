@@ -56,7 +56,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
       { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "security", path: "docs/roadmap/security.md", title: "Security (built)", blurb: "Alerts, second factor, approvals, limits and bans: why, and the decisions" },
       { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases (built)", blurb: "Why it exists and the decisions behind it" },
-      { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
+      { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Storage layer", blurb: "Backups, buckets and SQLite that survive a lost machine" },
       { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
       { slug: "compute-queue", path: "docs/roadmap/compute-queue.md", title: "Compute queue", blurb: "Jobs on any node with room, spare machines included" },
     ],

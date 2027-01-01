@@ -1,0 +1,163 @@
+# Storage layer: progress
+
+<!-- claude-steps: milestone=storage -->
+
+One storage layer that Docktrine uses for its own database, backups and
+images, and that apps use for buckets and SQLite. It works on one machine with
+outside S3, and grows by adding nodes. The design is in
+[blob-storage.md](blob-storage.md). One pull request per step, in order,
+except that neighbouring steps tagged `parallel` can run at the same time.
+Everything here ships in one release.
+
+## Scope
+
+- **In:** one interface over local disk, outside S3 and a built-in cluster;
+  encrypted backups off the node; Docktrine's own database streamed off the
+  gateway, with a recovery kit; SQLite apps that survive losing their node;
+  registry images and PostgreSQL snapshots on the layer; buckets for apps.
+  Each in the API, CLI, MCP and UI, with permissions, audit entries, alerts
+  and docs.
+- **Out:** erasure coding and versioning in the built-in store, block
+  storage, POSIX shares, live volumes or PostgreSQL data on the store,
+  copying between separate Docktrine installs, static sites
+  ([milestone 7](static-hosting.md)), the compute queue
+  ([milestone 8](compute-queue.md)).
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **Engine:** not chosen. Garage is the favourite, SeaweedFS the other
+  candidate. The user chooses after step 6, and the choice is written here.
+- **Docktrine never depends on the store** to start or to be repaired. Its
+  live database, `secret.key`, `.env`, SSH keys, the WireGuard gateway key and
+  the engine's image never exist only in the store.
+- **Outside S3 comes first.** Steps 9 to 30 work without a cluster, so a
+  problem with the engine can't hold them up.
+- **A copy outside the cluster is part of the design.** The UI says plainly
+  when there is none. Nothing is called safe unless it was checked.
+- **A gate on the gateway holds the outside S3 key.** Nodes get access per
+  stream, which the gate can revoke at once; many providers can't. While the
+  gateway is down, apps keep running and their streams wait.
+- **The old gateway is shut out by new keys.** The keys in the recovery kit
+  only get the new gateway in; it then replaces them on every node and raises
+  a counter kept with the copy.
+- **The recovery kit is encrypted with a passphrase** the user chooses.
+- **Registry cleanup waits** for as long as the database can go back in time,
+  so a restored database never lists images that are gone.
+- **Automatic moves are opt-in per app** and wait as replicas do: lost after 3
+  minutes, moved after 5 more.
+- **Upgrades move nothing by themselves.** One machine with no cluster keeps
+  working as today.
+- **The engine stays apart from Docktrine's code.** Its publisher's image,
+  unmodified, in its own container, pinned by digest, used only through its S3
+  and admin APIs. None of its code is copied, linked to or changed, and its
+  image is never shipped in Docktrine's images or registry. Check a client
+  library's licence before using it; for Garage's admin API, write a small
+  client from its documentation. If any of this can't be kept, stop and ask
+  the user.
+- **The release is v0.6.0,** tagged by hand after the last step.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`; in `wg` or
+  `lb/docktrine`, if they changed, their own tests; for the UI, `npm test` and
+  `npm run build` in `web`, and Playwright on the changed screens in light,
+  dark and phone width.
+- Code that keeps, moves or deletes data is also run for real, with a failure
+  in the middle: stop it, fill the disk, cut the network. Test what must be
+  refused as well as what must work.
+- Use throwaway containers and machines only, never the nodes in use or
+  production data, even to look. This shell's `DOCKTRINE_API_URL` and
+  `DOCKTRINE_API_KEY` point at them, and so do the Docktrine MCP tools: run
+  test CLIs with `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+- Outside S3 in tests is a local stand-in. A real provider, or anything that
+  costs money, needs the user's yes first.
+- Start from the test bed of step 1 (and `lb/bench/failover.sh`). Never run
+  systemd in a privileged container. Remove what you started.
+- New routes come with their permission, audit entry and API description.
+  Words in the UI and docs are plain and ordinary.
+- The first step of each section merges `main` into `milestone/storage` first.
+- This repository is public: no real server, app or hostname. A weakness in
+  Docktrine found on the way goes to the user, not into comments, notes or
+  pull requests.
+
+## Trial
+
+- [ ] **1. Test bed and failure scripts.** Scripts that start 3 to 5 throwaway nodes, in containers and in virtual machines, and can kill a node, cut its power, fill its disk, slow its link and check every object against a list of checksums. Power cuts use the virtual machines: killing a container keeps what the kernel still holds in memory.
+- [ ] **2. Engines: failures.** Garage and SeaweedFS with three copies: memory, a killed node, power cuts during writes (many rounds), a full disk, lost metadata. Garage with automatic metadata snapshots, SeaweedFS with a plan for copies of its file index. Record versions, numbers and every object lost.
+- [ ] **3. Engines: change.** Both again: 3 to 5 nodes while in use, sites joined by slow links, draining a node, an upgrade and going back. Check each limit named in the design against the current official docs and by trying it.
+- [ ] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.
+- [ ] **5. pgBackRest, the registry and the network.** pgBackRest and multi-gigabyte image uploads against both engines. Traffic through the WireGuard hub against direct links, with speed, latency and load on the gateway.
+- [ ] **6. Findings, and the user's choice.** Write the findings and a recommendation in the design, and open the pull request with this box unticked: the run stops there. Only once the user's choice is under Decisions does a later session tick it. Never choose for them.
+
+## Design
+
+- [ ] **7. The full design.** Settle the open questions in the design for the chosen engine: tables, object names, encryption format, the gate, streams, counters, every state of a move and of a gateway rebuild, and what happens when each step is interrupted.
+- [ ] **8. Every storage screen, as a whole.** A clickable prototype with made-up data: overview, destinations, backups, Docktrine's own copy, SQLite, cluster, buckets, files. Shared components listed, in light, dark and phone width. The user looks at it before step 14.
+
+## Storage interface
+
+- [ ] **9. Interface and local disk.** One internal interface, with what each use needs (ranges, conditional writes, multipart) stated per backend. One shared test suite, run against local disk first.
+- [ ] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins.
+- [ ] **11. Encryption and integrity.** Data is encrypted before it leaves a node, in pieces so ranges still work. Checksums when writing and reading; a changed, shortened or swapped object is refused.
+- [ ] **12. Volume backups on the interface.** Backups can go to a destination as well as, or in place of, the app's own node. Retention per destination; an interrupted one is never listed as good. Existing backups still restore.
+- [ ] **13. Restore on another node.** Restore an environment's backup on a different node when its own is gone. Two nodes can each hold a copy of the other's backups, without a cluster.
+- [ ] **14. Destinations and backups for people.** API, CLI, MCP and UI: destinations, where each app's backups are, how old the newest restorable one is, a plain warning when no copy is off the node, and alerts when a backup fails or is late.
+
+## Docktrine's own database
+
+- [ ] **15. WAL mode.** Every program that opens `docktrine.db` uses the same settings. Test locking under load, checkpoints, a crash, an upgrade, the installer's tar of `data/`, and going back to the previous release with and without its backup.
+- [ ] **16. Streaming off the gateway.** `docktrine.db` streams to outside S3 or a store on other nodes, encrypted. The gateway's own disk never counts as the copy. Docktrine still starts when the destination doesn't answer.
+- [ ] **17. Recovery kit.** One encrypted file with `secret.key`, `.env`, SSH keys, the registry token key, the WireGuard gateway key and how to reach the copy. Downloaded by an admin after confirming; a reminder when what's in it has changed since.
+- [ ] **18. Restore with one command.** The installer takes the kit on a new machine and restores the latest version, or an earlier moment, without a running Docktrine. It checks the copy before starting. Nodes reconnect and running apps are left alone.
+- [ ] **19. Shutting out the old gateway.** After a restore, new WireGuard and SSH keys on every node (the gateway's key can't be rotated today), the counter raised, and nodes that were away switched before use. Test the old gateway coming back with and without access to the copy.
+- [ ] **20. Alerts and age of the copy.** An alert when streaming stops or falls behind, the time of the newest restorable version, and a warning when there is no copy or no current kit. <!-- step: parallel -->
+- [ ] **21. Scheduled test restore.** On a schedule, restore the copy to a temporary place, run SQLite's integrity check, compare it with the live database, and record the result. A failure alerts. <!-- step: parallel -->
+- [ ] **22. Docktrine's copy for people.** Its screen, CLI and MCP tools: set up, status, download the kit, test now, and the steps to recover. Docs for the day the gateway is lost.
+
+## SQLite apps
+
+- [ ] **23. A setting in `docktrine.yaml`.** It names one or more database files; Litestream runs beside the app, whose image isn't changed. File owners and permissions, previews, rollbacks and destroying the app are covered.
+- [ ] **24. The gate.** Streams go through the gateway, which holds the destination's key. Access is per stream and limited to its own objects, and revoking it takes effect on requests in progress. The gate going away and coming back loses nothing.
+- [ ] **25. Restore an app's database.** To the latest version or an earlier moment, into the app or as a copy to look at. What was there is kept until the user confirms. <!-- step: parallel -->
+- [ ] **26. Warnings and alerts.** Alert when a stream falls behind or uses too much disk. Warn when a file isn't in WAL mode, or the volume holds other files that aren't covered, and offer timed copies for those (a bucket too, from step 45). <!-- step: parallel -->
+- [ ] **27. Planned move.** Move an app between healthy nodes without losing a write: stop, send the last changes, check, restore, start, switch traffic. Any failure goes back to the old node.
+- [ ] **28. Automatic move.** Opt-in per app, when its node is lost. Access is revoked first, then a new stream starts from the last good version. If it can't be revoked, nothing moves and an alert says so. Shows how much was lost at most.
+- [ ] **29. The node that returns.** Its old copy is stopped before anything else, also after a reboot while the gateway is away. What it wrote after the cut is kept for the user to look at. Test a dead node, and one that was only cut off.
+- [ ] **30. SQLite for people.** Screens, CLI and MCP: stream status, restore, move, automatic moves, and writes kept from an old copy. Docs say honestly that the last moments can be lost.
+
+## The cluster
+
+- [ ] **31. Direct links between storage nodes.** WireGuard straight between nodes that can reach each other, and through the gateway when they can't, switching by itself. The isolation rules still hold, tested with what must be refused.
+- [ ] **32. Create a cluster.** Three or more nodes the user picks, each with a disk or directory, a limit and a site, and three copies. Checks before starting; fewer than three is refused, with the alternatives named. The engine's image by digest, from its publisher.
+- [ ] **33. The cluster as a backend.** The shared suite passes against it, also with one node down.
+- [ ] **34. Metadata snapshots.** Automatic on every node, checked, with a tested restore, and an alert when they stop.
+- [ ] **35. Add, drain and replace nodes.** While in use. A node is only let go once its data has three copies elsewhere. An interrupted change continues or goes back.
+- [ ] **36. Health.** Scrub and repair, which data is at risk and why, and days until full per node and site. Alerts for each, and writes stop before a disk is full.
+- [ ] **37. Engine upgrades.** One node at a time, each healthy before the next, with a way back, or a clear no where the engine has none.
+- [ ] **38. The outside copy.** Everything in the cluster is copied continuously to outside S3 or another store, and deleted files are kept there for a set time. Restore a whole cluster or one bucket from it. The lag is shown.
+- [ ] **39. The cluster for people.** Screens, CLI and MCP for steps 31 to 38, with a plain warning when there is no outside copy.
+
+## What moves onto it
+
+- [ ] **40. Registry images on the interface.** Blobs go through the interface, local disk staying the default. Large uploads continue after an interruption. Cleanup waits for as long as the database can be restored.
+- [ ] **41. Pulls straight from the store.** Access is checked first, then the node gets a short-lived link. Without a reachable store, a deploy uses images already on the nodes and says clearly when it can't.
+- [ ] **42. Moving between backends.** Backups, images and streams move from any backend to another while in use. The old copy is removed only after every object was compared. Can be stopped, continued and undone.
+- [ ] **43. PostgreSQL snapshots.** The store as a built-in target in place of typed-in S3 settings. Refused, or clearly warned about, when the only copy would be on the database's own node.
+
+## Storage for apps
+
+- [ ] **44. Buckets and keys.** Keys with read or write rights per bucket, quotas and expiry rules. A bucket with files in it isn't deleted without confirming.
+- [ ] **45. Linking.** A bucket linked to an app, with a key of its own as a secret, the way databases are linked. Outside S3 links the same way. Before linking, show what each supports.
+- [ ] **46. Browse files.** List, upload, download and delete, with large files and many files, in the API and UI. A file from a bucket can't run script on Docktrine's own address. <!-- step: parallel -->
+- [ ] **47. Public buckets.** A hostname with TLS through the load balancer, read only, with the firewall and rate limits. Going back to private takes effect at once. <!-- step: parallel -->
+- [ ] **48. Buckets for people.** The remaining screens, CLI and MCP tools, and a guide: S3-compatible, without versioning, object lock, bucket policies and ACLs, or conditional writes where the engine lacks them.
+
+## Finish
+
+- [ ] **49. The screens as one piece.** One pass over every storage screen against the prototype and `docs/ui.md`: same words, same components, empty and failing states, light, dark and phone width.
+- [ ] **50. Docs.** A storage guide from one machine to many, what each setup survives, recovery by hand, and the engine's name, licence and source, also on the storage page.
+- [ ] **51. Rehearsal: gateway and SQLite node.** Destroy the gateway and rebuild it from the kit and the stream: apps, secrets, nodes and images work. Kill a node running a SQLite app, let it move, bring the node back: nothing corrupted or served twice. Write down times and data loss.
+- [ ] **52. Rehearsal: storage node and whole cluster.** Kill a storage node during writes, replace it and check every object. Then lose the whole cluster and restore it from the outside copy. Write down times and data loss.
+- [ ] **53. Rehearsal: upgrade and back.** An install of the previous release upgrades, moves its backups and images, and goes back. Write down times and data loss, the changelog entry, and what is left for the user to do by hand.

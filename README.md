@@ -291,7 +291,7 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: today, apps and stacks, zero-downtime deploys, backups, MCP, the load balancer, firewall, private network and security. Then managed databases (shipped), blob storage (next), static hosting and a compute queue (planned)" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: today, apps and stacks, zero-downtime deploys, backups, MCP, the load balancer, firewall, private network and security. Then managed databases (shipped), the storage layer (next), static hosting and a compute queue (planned)" width="100%">
   </picture>
 </p>
 

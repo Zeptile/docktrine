@@ -1,0 +1,46 @@
+╭─  Before building ──────────────────────────────────────────────────────────────────────────╮
+│ test bed, both engines, Litestream, pgBackRest, network                      [1][2][3][4][5] │
+│ findings, and you choose the engine                                                      [6] │
+│ full design, prototype of every screen                                                [7][8] │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+                      ▼                                                 ▼
+╭─  Docktrine's own database ───────────────╮    ╭─  SQLite apps ────────────────────────────╮
+│ WAL mode                              [15] │    │ docktrine.yaml, Litestream beside app [23] │
+│ streamed off the gateway              [16] │    │ restore, warnings                 [25][26] │
+│ recovery kit, one-command restore [17][18] │    │ planned move                          [27] │
+│ old gateway shut out                  [19] │    │ automatic move, returning node    [28][29] │
+│ alerts, test restores             [20][21] │    │ screens, CLI, MCP                     [30] │
+│ screens, CLI, MCP                     [22] │    │                                            │
+╰────────────────────────────────────────────╯    ╰────────────────────────────────────────────╯
+                      │ streams                                         ▼ streams
+                      │
+                      │                           ╭─  Gate on the gateway ────────────────────╮
+                      │                           │ holds the S3 key, access per stream   [24] │
+                      │                           ╰────────────────────────────────────────────╯
+                      ▼                                                 ▼
+╭─  Storage interface ────────────────────────────────────────────────────────────────────────╮
+│ one interface, one shared test suite                                                     [9] │
+│ encryption and integrity checks                                                         [11] │
+│ volume backups, restore on another node, screens                                [12][13][14] │
+│ moving between backends, checked                                                        [42] │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
+              ▼                               ▼                                 ▼
+╭─  Local disk ───────────╮    ╭─  Outside S3 ───────────╮    ╭─  Cluster ──────────────────╮
+│ this node            [9] │    │ any provider        [10] │    │ three copies        [32][33] │
+│ another node        [13] │    │ cluster's copy      [38] │    │ direct links            [31] │
+│                          │    │                          │    │ metadata snapshots      [34] │
+│                          │    │                          │    │ add, drain, health  [35][36] │
+│                          │    │                          │    │ upgrades                [37] │
+│                          │    │                          │    │ screens, CLI, MCP       [39] │
+╰──────────────────────────╯    ╰──────────────────────────╯    ╰──────────────────────────────╯
+                      ▲                                                 ▲
+╭─  Docktrine's data ───────────────────────╮    ╭─  Buckets for apps ───────────────────────╮
+│ registry images                       [40] │    │ buckets, keys, linking            [44][45] │
+│ pulls straight from the store         [41] │    │ browse files, public buckets      [46][47] │
+│ PostgreSQL snapshots                  [43] │    │ screens, CLI, MCP                     [48] │
+╰────────────────────────────────────────────╯    ╰────────────────────────────────────────────╯
+                      ▼                                                 ▼
+╭─  Finish ───────────────────────────────────────────────────────────────────────────────────╮
+│ screens as one piece, docs                                                          [49][50] │
+│ rehearsals: gateway and app, cluster, upgrade                                   [51][52][53] │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯

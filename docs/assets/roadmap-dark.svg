@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1382 600" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
 <title id="t">Docktrine roadmap</title>
-<desc id="d">Shipped today: Apps and stacks, Zero-downtime deploys, Backups and shells, MCP for agents, Load balancer, Firewall, Private network, Security. Milestone 5, shipped: Managed databases. Like RDS, on your own nodes. PostgreSQL, linked to apps, Restore to any second, Snapshots on the node and S3, Replicas and promotion. Milestone 6, next: Blob storage. Like S3, on your own nodes. An S3-compatible API, Shards across nodes, Survives a lost node, Buckets linked to apps. Milestone 7, planned: Static hosting. Like CloudFront, for your sites. Sites without a container, Instant rollbacks, Cached on your own nodes, A hostname per preview. Milestone 8, planned: Compute queue. Jobs on any node with room. A container and a command, Spare machines join in, Retried when a node leaves, Inputs and outputs in blobs.</desc>
+<desc id="d">Shipped today: Apps and stacks, Zero-downtime deploys, Backups and shells, MCP for agents, Load balancer, Firewall, Private network, Security. Milestone 5, shipped: Managed databases. Like RDS, on your own nodes. PostgreSQL, linked to apps, Restore to any second, Snapshots on the node and S3, Replicas and promotion. Milestone 6, next: Storage layer. Like S3, on your own nodes. Docktrine's own database, Backups off the node, SQLite that survives, Buckets linked to apps. Milestone 7, planned: Static hosting. Like CloudFront, for your sites. Sites without a container, Instant rollbacks, Cached on your own nodes, A hostname per preview. Milestone 8, planned: Compute queue. Jobs on any node with room. A container and a command, Spare machines join in, Retried when a node leaves, Inputs and outputs in blobs.</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f1a16"/><stop offset="1" stop-color="#14110e"/></linearGradient>
 <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a241e"/><stop offset="1" stop-color="#221d18"/></linearGradient>
@@ -82,15 +82,15 @@
 <circle cx="541" cy="250" r="3.2" fill="#1b1714"/>
 <text x="550" y="254.5" font-size="12" font-weight="700" fill="#1b1714">Next</text>
 <text x="742" y="256" font-size="15" font-weight="800" fill="#7d6d55" text-anchor="end" opacity=".7">06</text>
-<text x="527" y="396" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Blob storage</text>
+<text x="527" y="396" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Storage layer</text>
 <text x="527" y="419" font-size="13.5" font-weight="600" fill="#c99a45">Like S3, on your own nodes</text>
 <path d="M527 436H746" stroke="#3d3227" stroke-width="1.2"/>
 <rect x="529.5" y="456" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 533 459.5)"/>
-<text x="547" y="464" font-size="14" fill="#ad9f88">An S3-compatible API</text>
+<text x="547" y="464" font-size="14" fill="#ad9f88">Docktrine's own database</text>
 <rect x="529.5" y="483" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 533 486.5)"/>
-<text x="547" y="491" font-size="14" fill="#ad9f88">Shards across nodes</text>
+<text x="547" y="491" font-size="14" fill="#ad9f88">Backups off the node</text>
 <rect x="529.5" y="510" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 533 513.5)"/>
-<text x="547" y="518" font-size="14" fill="#ad9f88">Survives a lost node</text>
+<text x="547" y="518" font-size="14" fill="#ad9f88">SQLite that survives</text>
 <rect x="529.5" y="537" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 533 540.5)"/>
 <text x="547" y="545" font-size="14" fill="#ad9f88">Buckets linked to apps</text>
 <rect x="792" y="214" width="263" height="352" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
