@@ -55,6 +55,10 @@ updated there instead: this says to which version.`,
 				return nil
 			}
 			if installedByNix() {
+				if info.Version == version.Version {
+					fmt.Printf("docktrine is up to date: %s, the same as %s. It was installed with Nix, so --force doesn't reinstall it.\n", version.Version, baseURL)
+					return nil
+				}
 				return fmt.Errorf("the server at %s is %s, this CLI is %s. %s",
 					baseURL, info.Version, version.Version, updateAdvice(info.Version))
 			}
@@ -82,14 +86,21 @@ func installedByNix() bool {
 	return strings.HasPrefix(exe, "/nix/store/")
 }
 
+// firstFlake is the first release whose flake has the CLI.
+const firstFlake = "v0.5.6"
+
 // updateAdvice says how to get the CLI of the server's version, want.
 func updateAdvice(want string) string {
 	if !installedByNix() {
 		return `Run "docktrine update" to install the server's CLI.`
 	}
-	if _, ok := version.Compare(want, want); !ok {
+	c, ok := version.Compare(want, firstFlake)
+	if !ok {
 		// A development build of the server has no tag to point at
 		return "This CLI was installed with Nix: update it there."
+	}
+	if c < 0 {
+		return "This CLI was installed with Nix, which has no package of " + want + " (the first is " + firstFlake + "): upgrade the server, or install the CLI from it."
 	}
 	return "This CLI was installed with Nix: update it there, to github:Zeptile/docktrine/" + want + "."
 }

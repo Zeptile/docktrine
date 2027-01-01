@@ -16,7 +16,9 @@
 }:
 let
   # A flake can't see its tag. The newest entry of the change log is the
-  # release a tagged commit is, since releasing needs one (docs/releasing.md)
+  # release a tagged commit is, since releasing needs one (docs/releasing.md).
+  # Prereleases have none, so they'd say the release before: docs/cli.md says
+  # they aren't supported
   entry = lib.findFirst (m: m != null) (throw "CHANGELOG.md has no release") (
     map (builtins.match "## v([0-9]+\\.[0-9]+\\.[0-9]+).*") (
       lib.splitString "\n" (builtins.readFile ../CHANGELOG.md)

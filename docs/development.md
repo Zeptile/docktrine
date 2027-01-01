@@ -30,7 +30,9 @@ go test ./...
 - `nix build .#docktrine` builds the CLI's Nix package, `nix/cli.nix`. After
   changing `go.mod` or `go.sum`, update its `vendorHash`: CI fails with the
   right one. A newer Go in `go.mod` can need a newer nixpkgs too: `nix flake
-  update`.
+  update`. If the `nixos-26.11` channel doesn't have that Go yet, lock to the
+  branch it comes from: `nix flake update --override-input nixpkgs
+  github:NixOS/nixpkgs/release-26.11`.
 
 ## Project layout
 

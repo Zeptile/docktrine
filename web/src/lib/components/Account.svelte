@@ -277,7 +277,8 @@
         <code>DOCKTRINE_API_URL</code> and <code>DOCKTRINE_API_KEY</code> instead.
       </p>
       <p class="hint mt-0">
-        When this server is upgraded, <code>docktrine update</code> brings the CLI along.
+        When this server is upgraded, <code>docktrine update</code> brings the CLI along. One from Nix
+        changes to the new version's tag instead.
       </p>
     </div>
   </section>

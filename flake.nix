@@ -16,7 +16,7 @@
       day = builtins.match "(.{4})(.{2})(.{2}).*" (self.lastModifiedDate or "");
     in
     {
-      # nix run github:Zeptile/docktrine/v0.5.4 -- status
+      # nix run github:Zeptile/docktrine/v0.5.6 -- status
       packages = eachOf (linux ++ [ "aarch64-darwin" ]) (system: rec {
         docktrine = nixpkgs.legacyPackages.${system}.callPackage ./nix/cli.nix {
           commit = builtins.substring 0 7 (self.rev or "");
