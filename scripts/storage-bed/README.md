@@ -69,7 +69,8 @@ bed.sh on 1 objects put -dir /data/files -sync -list - -for 60s >written
 ```
 
 `-disk` uses a directory too, but through Docktrine's own code for it
-(`internal/storage`). The directory must exist. With `-encrypt PASSPHRASE` the
+(`internal/storage`). The directory must exist. `-outside` is the same for `-s3`:
+it sends large objects in parts, and tries again after a failure. With `-encrypt PASSPHRASE` the
 objects are encrypted as Docktrine does it; `check` needs the same one, and calls
 a damaged object unreadable, with the reason.
 

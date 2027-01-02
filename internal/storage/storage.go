@@ -115,10 +115,11 @@ func All(ctx context.Context, s Store, prefix string) iter.Seq2[Object, error] {
 	}
 }
 
-// Names are as strict as the strictest store: S3 takes 1,024 bytes, a disk
-// 255 for each part between slashes.
+// Names are as strict as the strictest store: a disk takes 255 bytes for each
+// part between slashes. S3 has 1,024 for all of them, but Garage only 479, and
+// says 503 to more. A destination's folder comes before the name.
 const (
-	maxName = 1024
+	maxName = 400
 	maxPart = 255
 )
 

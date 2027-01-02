@@ -2,11 +2,12 @@ package storage
 
 import (
 	"context"
-	"crypto/rand"
+	crand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path"
 	"slices"
@@ -101,7 +102,7 @@ func (d *Disk) put(ctx context.Context, name string, size int64, data io.Reader,
 	defer root.Close()
 
 	dir := path.Dir(name)
-	temp := path.Join(dir, unfinished+rand.Text())
+	temp := path.Join(dir, unfinished+crand.Text())
 	file, err := create(root, dir, temp)
 	if err != nil {
 		return fmt.Errorf("writing %s: %w", name, err)
@@ -135,8 +136,10 @@ func (d *Disk) put(ctx context.Context, name string, size int64, data io.Reader,
 }
 
 // create makes the file and its directories. Delete removes directories that
-// are empty, so they may go again before the file is in them.
+// are empty, so they may go again before the file is in them: then it's tried
+// for some seconds.
 func create(root *os.Root, dir, temp string) (*os.File, error) {
+	end := time.Now().Add(5 * time.Second)
 	for try := 1; ; try++ {
 		err := root.MkdirAll(dir, 0o700)
 		if err == nil {
@@ -146,10 +149,26 @@ func create(root *os.Root, dir, temp string) (*os.File, error) {
 				return file, nil
 			}
 		}
-		if !errors.Is(err, fs.ErrNotExist) || try == 100 {
+		// It exists: MkdirAll found a directory there, and then it was gone.
+		// Or a file is in the way, which stays
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrExist) || inTheWay(root, dir) || time.Now().After(end) {
 			return nil, err
 		}
+		if try > 10 {
+			time.Sleep(rand.N(time.Millisecond))
+		}
 	}
+}
+
+// inTheWay: something that isn't a directory is where dir, or one above it,
+// would be.
+func inTheWay(root *os.Root, dir string) bool {
+	for ; dir != "."; dir = path.Dir(dir) {
+		if info, err := root.Stat(dir); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
 }
 
 // fill copies exactly size bytes.
@@ -162,6 +181,11 @@ func fill(ctx context.Context, file io.Writer, size int64, data io.Reader) error
 	if n < size {
 		return fmt.Errorf("%w: %d bytes, not %d", ErrSize, n, size)
 	}
+	return atEnd(data, size)
+}
+
+// atEnd checks that nothing comes after the size bytes that were read.
+func atEnd(data io.Reader, size int64) error {
 	switch n, err := io.ReadFull(data, make([]byte, 1)); {
 	case n > 0:
 		return fmt.Errorf("%w: more than %d bytes", ErrSize, size)

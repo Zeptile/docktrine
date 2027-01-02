@@ -103,6 +103,17 @@ docker run --rm --tmpfs /small:size=8m -e DOCKTRINE_STORAGE_FULL_TEST=/small \
   -v /tmp/storage.test:/t:ro alpine /t -test.run TestDiskFull -test.v
 ```
 
+`go test` runs the suite for outside S3 against a small server in memory,
+`storagetest.NewS3`, which can also fail, stall and say yes to what it doesn't
+do. Real servers answer differently in many small ways, so after a change to
+the S3 code run it against three of them, on the local Docker and never at a
+provider. It takes about a minute and removes what it starts:
+
+```sh
+scripts/storage-bed/s3.sh                  # Versity Gateway, Garage, SeaweedFS
+scripts/storage-bed/s3.sh -run Sweep -v    # only some of the tests
+```
+
 The pages are in `web/src/lib/components/databases`, and what they say of a
 database's state in `web/src/lib/databases.ts`. How they are
 laid out, and why, is in [the design](roadmap/managed-databases.md#screens).

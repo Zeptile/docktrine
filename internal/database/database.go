@@ -185,6 +185,7 @@ func (db *DB) createTables() error {
 		nodeJoinsTable,
 		registryTables,
 		storageKeyTables,
+		storageDestinationTables,
 		samplesTable,
 		samplesIndex,
 		routeTrafficTable,
