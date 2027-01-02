@@ -243,6 +243,8 @@ export interface AppLink {
 export interface LinksView {
   links: AppLink[];
   decisions: LinkDecision[];
+  // Of the managed databases you can see
+  databases: DatabaseLink[];
 }
 
 export interface LinkChange {

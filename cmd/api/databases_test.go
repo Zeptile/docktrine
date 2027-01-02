@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 )
@@ -225,6 +226,16 @@ func TestLinkDatabaseTakesBothSides(t *testing.T) {
 	}
 	if code, text := s.do("viewer", "GET", links, ""); code != 200 || !strings.Contains(text, `"pending"`) {
 		t.Errorf("the list: %d %s", code, text)
+	}
+	// Among all links too, for whoever sees the database
+	for who, want := range map[string]map[string]int{"viewer": {"": 1, "?app=shop": 1, "?app=other": 0}, "database": {"": 1}, "env": {"": 0}} {
+		for q, n := range want {
+			var view handlers.LinksView
+			code, text := s.do(who, "GET", "/api/links"+q, "")
+			if code != 200 || json.Unmarshal([]byte(text), &view) != nil || view.Databases == nil || len(view.Databases) != n {
+				t.Errorf("links%s as %s: %d %s, want %d of databases", q, who, code, text, n)
+			}
+		}
 	}
 	// Past the permissions: linking isn't set up in this test
 	if code, text := s.do("database", "POST", links, body); code != 500 || !strings.Contains(text, "can't be linked here") {

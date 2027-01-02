@@ -26,6 +26,8 @@ type LinksView struct {
 	// The live grants and revocations of the providers the caller can see,
 	// also those no declared link uses yet
 	Decisions []links.Decision `json:"decisions"`
+	// Apps' links to the managed databases the caller can see
+	Databases []database.ManagedLink `json:"databases"`
 }
 
 // LinkChange is the answer to a grant, a revocation or lifting one.
@@ -50,7 +52,8 @@ const linkSync = 20 * time.Second
 // @Description A link is a consumer's uses: entry: allowed, pending (with a
 // @Description reason) or revoked, port by port. Only links one side of which
 // @Description the caller can view; app and env keep those of one environment,
-// @Description as consumer or provider.
+// @Description as consumer or provider. databases are apps' links to the
+// @Description managed databases the caller can view, in any state.
 // @Tags links
 // @Produce json
 // @Param app query string false "Only this app's"
@@ -70,6 +73,14 @@ func (h *Handler) ListLinks(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	managed, err := h.db.ListManagedDatabases()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	databaseLinks, err := h.db.ListAllManagedLinks()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	p := middleware.GetPrincipal(c)
 	visible := map[links.Ref]bool{}
 	for i := range envs {
@@ -80,7 +91,7 @@ func (h *Handler) ListLinks(c *fiber.Ctx) error {
 	app, env := c.Query("app"), c.Query("env")
 	mine := func(r links.Ref) bool { return (app == "" || r.App == app) && (env == "" || r.Environment == env) }
 
-	out := LinksView{Links: []links.Link{}, Decisions: []links.Decision{}}
+	out := LinksView{Links: []links.Link{}, Decisions: []links.Decision{}, Databases: []database.ManagedLink{}}
 	for _, l := range all {
 		if (visible[l.Consumer] || visible[l.Provider]) && (mine(l.Consumer) || mine(l.Provider)) {
 			out.Links = append(out.Links, l)
@@ -90,6 +101,15 @@ func (h *Handler) ListLinks(c *fiber.Ctx) error {
 		// A consumer's: its app's, which may cover several environments
 		if visible[d.Provider] && (mine(d.Provider) || app == "" || d.Consumer.App == app) {
 			out.Decisions = append(out.Decisions, d)
+		}
+	}
+	seen := map[int64]bool{}
+	for i := range managed {
+		seen[managed[i].ID] = p.Can(access.DatabasesView, databaseResource(&managed[i]))
+	}
+	for _, l := range databaseLinks {
+		if seen[l.DatabaseID] && mine(links.Ref{App: l.App, Environment: l.Environment}) {
+			out.Databases = append(out.Databases, l)
 		}
 	}
 	return c.JSON(out)

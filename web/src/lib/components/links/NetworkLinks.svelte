@@ -1,20 +1,23 @@
 <script lang="ts">
-  // The links between apps. #/network/links shows every app at once, as a
-  // constellation. #/network/links/<app>/<environment> is one app's orbit: it
-  // sits in the centre, those that open it on its left, those it opens on its
-  // right, the rest further out. The sign on each line picks that link, to
-  // approve or revoke it in the bar below.
+  // The links between apps, and to managed databases. #/network/links shows
+  // all of them at once, as a constellation. #/network/links/<app>/<environment>
+  // or /<database> puts one in the centre: those that open it on its left,
+  // those it opens on its right, the rest further
+  // out. The sign on each line
+  // picks that link, to approve or revoke it in the bar below; a database's is
+  // changed on its own page.
   import { onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { api, type LinkRef, type LinksView } from "$lib/api";
   import { can } from "$lib/session";
   import LinkActions from "./LinkActions.svelte";
-  import { awaitsApproval, serviceName } from "./util";
+  import { serviceName } from "./util";
   import Constellation from "./Constellation.svelte";
   import { dust, FEW, layoutConstellation, sky, starLines } from "./constellation";
-  import { ALL_HREF, appsOf, gear, layoutOrbit, linksHref, NARROW, start, ties, type Level, type Tie } from "./orbit";
-  import { ArrowRight, Ban, CircleCheck, CircleDashed, Hourglass, Orbit, Waypoints } from "lucide-svelte";
+  import { ALL_HREF, appsOf, disc, gear, isDatabase, isOpen, layoutOrbit, linksHref, NARROW, start, ties, waits, type Level, type Tie } from "./orbit";
+  import { ArrowRight, Ban, CircleCheck, CircleDashed, Database, Hourglass, Orbit, Waypoints } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
+  import Button from "../ui/Button.svelte";
 
   let { view, app, onchange }: { view: LinksView; app?: string; onchange: () => void } = $props();
 
@@ -39,9 +42,8 @@
   let at = $derived(whole ? last : app);
   let me = $derived(at && apps.includes(at) ? at : apps.includes(first) ? first : start(all));
   let near = $derived(all.filter((t) => t.from === me || t.to === me));
-  const asks = (t: Tie) => !!t.link && awaitsApproval(t.link);
-  let sel = $derived(near.find((t) => t.key === picked) ?? near.find(asks) ?? (near.length === 1 ? near[0] : undefined));
-  let waiting = $derived(all.filter(asks));
+  let sel = $derived(near.find((t) => t.key === picked) ?? near.find(waits) ?? (near.length === 1 ? near[0] : undefined));
+  let waiting = $derived(all.filter(waits));
   let o = $derived(layoutOrbit(width, me, all));
   // Drawn again only when the apps or who is linked to whom change
   $effect(() => { if (!whole) last = me; });
@@ -65,10 +67,12 @@
   // Apps and environments have no slash in their names
   const toRef = (a: string): LinkRef => ({ app: a.split("/")[0], environment: a.split("/")[1] });
   const provider = (t: Tie) => (t.link ?? t.decision)!.provider;
-  const canDecide = (t: Tie) => $can("apps.deploy", { app: provider(t).app, env: provider(t).environment, server: servers[t.to] });
-  // A decision can cover environments that don't exist, such as shop/*
-  let real = $derived(new Set(all.flatMap((t) => (t.link ? [t.from, ...(t.link.reason === "no_provider" ? [] : [t.to])] : [t.to]))));
-  const envHref = (a: string) => `#/apps/${a.split("/").map(encodeURIComponent).join("/")}`;
+  const canDecide = (t: Tie) => !t.db && $can("apps.deploy", { app: provider(t).app, env: provider(t).environment, server: servers[t.to] });
+  // A decision can cover environments that don't exist, such as shop/*, and
+  // a database can be allowed to every preview
+  let real = $derived(new Set(all.flatMap((t) => (t.db ? [t.to, ...(t.db.state === "approved" ? [] : [t.from])] : t.link ? [t.from, ...(t.link.reason === "no_provider" ? [] : [t.to])] : [t.to]))));
+  const pageHref = (a: string) => (isDatabase(a) ? `#/databases/${encodeURIComponent(a)}` : `#/apps/${a.split("/").map(encodeURIComponent).join("/")}`);
+  const outline = (a: string, r: number, teeth: number, depth: number) => (isDatabase(a) ? disc(r - 1) : gear(r, teeth, depth));
 
   // Every trip turns the gears
   let turns = $state(0);
@@ -105,13 +109,13 @@
     <div class="px-3 sm:px-5 pt-4 pb-3">
       <div class="flex items-start justify-between gap-4 mb-1 text-[13px] text-muted-foreground">
         {#if whole}
-          <span>Every app and link</span>
+          <span>Every link between apps and to databases</span>
         {:else if width >= NARROW}
-          <span>Apps that open {me}</span><span class="ml-auto">What {me} opens</span>
+          <span>Apps that open {me}</span>{#if !isDatabase(me)}<span class="ml-auto">What {me} opens</span>{/if}
         {:else}
-          <span>Above: what opens it. Below: what it opens.</span>
+          <span>{isDatabase(me) ? "The apps that open it." : "Above: what opens it. Below: what it opens."}</span>
         {/if}
-        <a href={whole ? linksHref(me) : ALL_HREF} class="corner" data-testid="links-view" title={whole ? `Put ${me} in the centre` : "Show every app and link"} aria-label={whole ? `Put ${me} in the centre` : "Show every app and link"}>
+        <a href={whole ? linksHref(me) : ALL_HREF} class="corner" data-testid="links-view" title={whole ? `Put ${me} in the centre` : "Show every link"} aria-label={whole ? `Put ${me} in the centre` : "Show every link"}>
           {#if whole}<Orbit class="size-3.5" aria-hidden="true" /><span>Focus</span>{:else}<Waypoints class="size-3.5" aria-hidden="true" /><span>Show all</span>{/if}
         </a>
       </div>
@@ -123,22 +127,24 @@
             </svg>
             {#if map && behind}
               <svg in:fade|global={{ duration: arrive.duration }} class="absolute inset-0 w-full pointer-events-none" height={map.height} fill="none" aria-hidden="true" data-testid="sky">
-                <g transform="translate({(width - step) / 2} 0)">
+                <!-- The rings stop short of the gears -->
+                <mask id="clear" maskUnits="userSpaceOnUse" x="0" y="0" width={step} height={map.height}>
+                  <rect width={step} height={map.height} fill="white" />
+                  {#each Object.values(map.stars) as s}<circle cx={s.x} cy={s.y} r={s.r + 9} fill="black" />{/each}
+                </mask>
+                <g transform="translate({(width - step) / 2} 0)" mask="url(#clear)">
                   {#each behind.rings as [rx, ry], i}<ellipse cx={behind.x} cy={behind.y} {rx} {ry} class="track" stroke-width="1" stroke-opacity={Math.max(0.12, 0.34 - i * 0.05)} />{/each}
                 </g>
               </svg>
               <svg in:fade|global={arrive} class="absolute inset-0 w-full pointer-events-none" height={map.height} fill="none" aria-hidden="true"><g transform="translate({(width - step) / 2} 0)"><Constellation {lines} {hot} {color} /></g></svg>
             {:else}
-              <svg class="absolute inset-0 w-full pointer-events-none" height={o.height} fill="none" aria-hidden="true">
-                {#each o.rings as [rx, ry], i}
-                  <ellipse cx={o.cx} cy={o.cy} {rx} {ry} class="track" stroke-width="1" stroke-opacity={i ? 0.12 : 0.24} />
-                {/each}
-              </svg>
+              {#if o.ring}
+                <svg class="absolute inset-0 w-full pointer-events-none" height={o.height} fill="none" aria-hidden="true"><ellipse cx={o.cx} cy={o.cy} rx={o.ring[0]} ry={o.ring[1]} class="track" stroke-width="1" stroke-opacity="0.18" /></svg>
+              {/if}
               {#key me}
                 <svg in:fade|global={arrive} class="absolute inset-0 w-full pointer-events-none" height={o.height} fill="none" aria-hidden="true">
-                  {#each o.paths.filter((p) => !p.near) as p (p.tie.key)}<path d={p.d} class="track" stroke-width="1" stroke-opacity="0.22" stroke-dasharray={p.tie.link?.state === "allowed" ? undefined : "3 4"} />{/each}
-                  {#each o.paths.filter((p) => p.near) as p (p.tie.key)}
-                    {@const open = p.tie.link?.state === "allowed"}
+                  {#each o.paths as p (p.tie.key)}
+                    {@const open = isOpen(p.tie)}
                     {@const on = p.tie.key === sel?.key}
                     <g class={color[p.tie.level]}>
                       <path d={p.d} class="line" class:on stroke-width={on ? 2.5 : 1.5} stroke-linecap="round" stroke-dasharray={open ? undefined : "4 6"} />
@@ -156,27 +162,27 @@
                 <a href={linksHref(a)} class="planet star" class:dim={hot && !beside.has(a)} style="transform:translate({star.x + (width - step) / 2}px,{star.y}px)" aria-label="Bring {a} to the centre" data-node={a} data-ring="star" title={a}
                   onpointerenter={() => (hot = a)} onpointerleave={() => (hot = "")} onfocus={() => (hot = a)} onblur={() => (hot = "")}>
                   <svg class="wheel" width={R * 2} height={R * 2} viewBox="{-R} {-R} {R * 2} {R * 2}" aria-hidden="true">
-                    <path d={gear(star.r, star.r > 20 ? 18 : 14, 2.5)} class="gear" class:main={a === me} stroke-dasharray={real.has(a) ? undefined : "3 2"} />
+                    <path d={outline(a, star.r, star.r > 20 ? 18 : 14, 2.5)} class="gear" class:main={a === me} stroke-dasharray={real.has(a) ? undefined : "3 2"} />
                     {#if a === me}<circle r={star.r - 5} class="face" />{/if}
                   </svg>
-                  <span class="label"><AppIcon app={a} class="{star.r > 16 ? 'size-4' : 'size-3.5'} {a === me ? 'text-brass' : 'text-muted-foreground'}" /></span>
+                  <span class="label">{@render icon(a, `${star.r > 16 ? "size-4" : "size-3.5"} ${a === me ? "text-brass" : "text-muted-foreground"}`)}</span>
                   <span class="absolute left-1/2 -translate-x-1/2 truncate text-center rounded bg-card/90 px-1 {few || a === me ? 'font-semibold' : ''} {few ? '' : 'text-[12px]'}" style="top:{star.r + 3}px;max-width:{map?.name}px">{a}</span>
                 </a>
               {:else if p && !whole}
                 {@const centre = p.ring === "centre"}
+                {@const R = p.r}
                 <a href={linksHref(a)} class="planet group" style="transform:translate({p.x}px,{p.y}px)" aria-current={centre ? "true" : undefined} aria-label={centre ? `${a}, in the centre` : `Bring ${a} to the centre`} data-node={a} data-ring={p.ring} title={a}>
                   {#if p.ring === "far"}
                     <svg class="wheel" width="20" height="20" viewBox="-10 -10 20 20" aria-hidden="true"><circle r="6.5" class="gear" /></svg>
                   {:else}
-                    {@const R = p.r}
                     <svg class="wheel" width={R * 2 + 4} height={R * 2 + 4} viewBox="{-R - 2} {-R - 2} {R * 2 + 4} {R * 2 + 4}" aria-hidden="true">
-                      <g class="cog" style="transform:rotate({turns * (centre ? 48 : -90)}deg)"><path d={gear(R, centre ? 28 : 16, centre ? 4 : 3)} class="gear {centre ? 'main' : ''}" stroke-dasharray={real.has(a) ? undefined : "3 2"} /></g>
+                      <g class="cog" style="transform:rotate({turns * (centre ? 48 : -90)}deg)"><path d={outline(a, R, centre ? 28 : 16, centre ? 4 : 3)} class="gear {centre ? 'main' : ''}" stroke-dasharray={real.has(a) ? undefined : "3 2"} /></g>
                       {#if centre}<circle r={R - 9} class="face" />{/if}
                     </svg>
                     <span class="label grid place-items-center">
                       {#if centre}
-                        <span class="flex flex-col items-center w-[84px]"><AppIcon app={a} class="size-5 text-brass" /><span class="font-slab text-[15px] font-bold mt-0.5 truncate max-w-full">{toRef(a).app}</span><span class="text-[11px] text-muted-foreground truncate max-w-full">{toRef(a).environment}</span></span>
-                      {:else}<AppIcon app={a} class="size-5 text-muted-foreground" />{/if}
+                        <span class="flex flex-col items-center w-[84px]">{@render icon(a, "size-5 text-brass")}<span class="font-slab text-[15px] font-bold mt-0.5 truncate max-w-full">{toRef(a).app}</span><span class="text-[11px] text-muted-foreground truncate max-w-full">{toRef(a).environment ?? "database"}</span></span>
+                      {:else}{@render icon(a, "size-5 text-muted-foreground")}{/if}
                     </span>
                   {/if}
                   {#if !centre}
@@ -197,7 +203,7 @@
             {/each}
             {#if !whole}
               {#key me}
-                {#each o.paths.filter((p) => p.near) as { tie: t, x, y } (t.key)}
+                {#each o.paths as { tie: t, x, y } (t.key)}
                   {@const Sign = icons[t.level]}
                   <button in:fade|global={arrive} class="valve absolute grid place-items-center size-10 rounded-full {t.key === sel?.key ? 'on' : ''}" style="left:{x - 20}px;top:{y - 20}px" aria-label="{t.from} opens {t.to}: {t.word}" aria-pressed={t.key === sel?.key} title={t.word} data-link={t.key} data-level={t.level} onclick={() => (picked = t.key)}>
                     <span class="jewel {color[t.level]}"><Sign class="size-3.5" aria-hidden="true" /></span>
@@ -212,8 +218,8 @@
 
     {#if whole}
       <div class="border-t px-5 sm:px-6 py-3.5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px]" data-testid="links-key">
-        <p class="text-muted-foreground grow">Pick an app to put it in the centre, or a sign to see that link. Arrows point to what an app opens.</p>
-        {#each [["ok", "Allowed"], ["warn", "Pending"], ["bad", "Revoked"], ["none", "Not used yet"]] as const as [level, word]}
+        <p class="text-muted-foreground grow">Pick an app or a database to put it in the centre, or a sign to see that link. Arrows point to what an app opens.</p>
+        {#each [["ok", "Allowed"], ["warn", "Pending"], ["bad", "Revoked"], ["none", "Allowed ahead of use"]] as const as [level, word]}
           {#if all.some((t) => t.level === level)}{@const Sign = icons[level]}<span class="flex items-center gap-1.5 {color[level]}"><Sign class="size-3.5" aria-hidden="true" />{word}</span>{/if}
         {/each}
       </div>
@@ -222,20 +228,22 @@
         {#if sel}
           <div class="min-w-0 grow">
             <p class="flex flex-wrap items-center gap-x-2 font-semibold break-words">{@render name(sel.from)}<ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-label="opens" />{@render name(sel.to)}</p>
-            <p class="text-[12px] text-muted-foreground mt-0.5 break-words"><span class="font-mono">{serviceName(provider(sel))}</span>{sel.ports ? `, ${sel.ports}` : ""}</p>
+            <p class="text-[12px] text-muted-foreground mt-0.5 break-words">{#if sel.db}<span class="font-mono">{sel.db.database}.internal</span>, with the secret <span class="font-mono">{sel.db.secret}</span>{:else}<span class="font-mono">{serviceName(provider(sel))}</span>{sel.ports ? `, ${sel.ports}` : ""}{/if}</p>
           </div>
           <div class="min-w-0">
             <p class="font-medium {color[sel.level]}" data-testid="link-state">{sel.word}</p>
             {#if sel.note}<p class="text-[12px] text-muted-foreground mt-0.5">{sel.note}</p>{/if}
           </div>
-          {#if canDecide(sel)}
+          {#if sel.db}
+            <Button size="sm" variant={waits(sel) ? "secondary" : "outline"} href="{pageHref(sel.to)}/overview/link/{sel.from}">{waits(sel) ? "Review" : "Open the link"}</Button>
+          {:else if canDecide(sel)}
             {@const t = sel}
             <LinkActions link={t.link} decision={t.link ? undefined : t.decision} onchange={() => { picked = t.key; first = me; onchange(); }} />
           {:else}
             <p class="text-[12px] text-muted-foreground" data-testid="links-readonly">Changing it takes deploy access to {sel.to}.</p>
           {/if}
         {:else}
-          <p class="text-muted-foreground">Pick the sign on a line to see that link or change it, or another app to bring it to the centre.</p>
+          <p class="text-muted-foreground">Pick the sign on a line to see that link or change it, or an app or database to bring it to the centre.</p>
         {/if}
       </div>
       {#if o.more.length}
@@ -247,12 +255,16 @@
     {/if}
   </div>
   <p class="mt-3 text-[13px] text-muted-foreground">
-    Moving lines are open, dashed ones are closed; they don't measure traffic. A change here applies in seconds, with no deploy.
+    Moving lines are open, dashed ones are closed; they don't measure traffic. A change here applies in seconds, with no deploy; a database's links change on its own page.
   </p>
 {/if}
 
+{#snippet icon(a: string, c: string)}
+  {#if isDatabase(a)}<Database class="shrink-0 {c}" aria-hidden="true" data-kind="managed-database" />{:else}<AppIcon app={a} class={c} />{/if}
+{/snippet}
+
 {#snippet name(a: string)}
-  {#if real.has(a)}<a href={envHref(a)} class="hover:text-link hover:underline">{a}</a>{:else}<span>{a}</span>{/if}
+  {#if real.has(a)}<a href={pageHref(a)} class="hover:text-link hover:underline">{a}</a>{:else}<span>{a}</span>{/if}
 {/snippet}
 
 <style>

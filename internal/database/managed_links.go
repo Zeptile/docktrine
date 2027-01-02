@@ -186,6 +186,9 @@ func (db *DB) ListManagedLinks(databaseID int64) ([]ManagedLink, error) {
 	return queryLinks(db, `WHERE l.database_id = ?`, databaseID)
 }
 
+// ListAllManagedLinks returns every database's links.
+func (db *DB) ListAllManagedLinks() ([]ManagedLink, error) { return queryLinks(db, "") }
+
 // ListEnvironmentManagedLinks returns the links of an environment.
 func (db *DB) ListEnvironmentManagedLinks(app, env string) ([]ManagedLink, error) {
 	return queryLinks(db, `WHERE l.app = ? AND l.environment = ?`, app, env)

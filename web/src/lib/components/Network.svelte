@@ -17,7 +17,7 @@
   import Devices from "./devices/Devices.svelte";
   import DeviceExpiry from "./devices/DeviceExpiry.svelte";
   import NetworkLinks from "./links/NetworkLinks.svelte";
-  import { awaitsApproval } from "./links/util";
+  import { ties, waits } from "./links/orbit";
   import GatewayPanel from "./network/GatewayPanel.svelte";
   import NodeDrawer from "./network/NodeDrawer.svelte";
   import NodeTable from "./network/NodeTable.svelte";
@@ -40,13 +40,15 @@
   let open = $derived(tab === "nodes" && item ? rows.find((r) => r.name === item) : undefined);
   let members = $derived(rows.flatMap((r) => r.member ?? []));
   let up = $derived(members.filter((m) => m.status === "up").length);
+  // Without the decisions no link uses yet
+  let linked = $derived(links ? ties(links).filter((t) => !t.decision) : []);
   let tabs = $derived<{ id: Tab; label: string; href: string; count?: number }[]>([
     { id: "", label: "Nodes", href: "#/network", count: rows.length },
-    { id: "links", label: "Links", href: "#/network/links", count: links?.links.length },
+    { id: "links", label: "Links", href: "#/network/links", count: links ? linked.length : undefined },
     ...(manage && on ? [{ id: "devices" as const, label: "Devices", href: "#/network/devices", count: devices?.length }] : []),
   ]);
   let isolated = $derived((servers ?? []).filter((s) => s.isolated).length);
-  let toApprove = $derived((links?.links ?? []).filter(awaitsApproval).length);
+  let toApprove = $derived(linked.filter(waits).length);
   let online = $derived((devices ?? []).filter((d) => d.status === "up").length);
 
   async function part<T>(key: keyof typeof errors, what: string, get: () => Promise<T>, set: (v: T) => void) {

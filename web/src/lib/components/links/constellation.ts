@@ -1,7 +1,7 @@
 // Every app and link in one picture. Apps sit in the cells of a loose grid,
 // so names never touch, and move between cells until the lines are short and
 // cross little. The same links always give the same picture.
-import { NARROW, type Tie } from "./orbit.ts";
+import { isOpen, NARROW, type Tie } from "./orbit.ts";
 
 export interface Star { x: number; y: number; r: number; links: number }
 export interface Constellation { height: number; stars: Record<string, Star>; name: number }
@@ -144,6 +144,6 @@ export function starLines(map: Constellation, ties: Tie[]): Line[] {
     const p = at(a, 1), q = at(b, -1);
     const on = (t: number) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
     const sign = [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74].map(on).find((s) => !covers(s.x, s.y)) ?? on(0.5);
-    return { tie, d: `M${p.x} ${p.y}L${q.x} ${q.y}`, ...sign, end: { x: q.x - ux * 3, y: q.y - uy * 3 }, turn: (Math.atan2(uy, ux) * 180) / Math.PI, open: tie.link?.state === "allowed" };
+    return { tie, d: `M${p.x} ${p.y}L${q.x} ${q.y}`, ...sign, end: { x: q.x - ux * 3, y: q.y - uy * 3 }, turn: (Math.atan2(uy, ux) * 180) / Math.PI, open: isOpen(tie) };
   });
 }

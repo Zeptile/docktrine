@@ -186,7 +186,7 @@ environments:
   connections it closes.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-all-dark.png">
-  <img src="assets/screenshots/network-links-all-light.png" alt="Every app and link at once: each app is a gear with an icon for what it runs, lines with arrows show who opens what, and links that are pending or revoked are dashed">
+  <img src="assets/screenshots/network-links-all-light.png" alt="Every link at once: each app is a gear with an icon for what it runs, each managed database a circle, lines with arrows show who opens what, and links that are pending or revoked are dashed">
 </picture>
 
 - **A managed database** has a name here too, `shop-db.internal`, open only
@@ -195,16 +195,18 @@ environments:
 - **Links** are allowed (both sides agree), pending (`uses` without the
   provider's `allow`: the deploy log warns, connections are refused) or
   revoked. An environment's page shows its private services, what it uses and
-  who uses it. The Network page's **Links** tab shows every app and link at
-  once; click an app to put it in the centre, with what opens it on the left
-  and what it opens on the right, and **Show all** to go back. Whoever may
-  deploy the provider can approve or revoke a consumer there, with
-  `docktrine links approve|revoke|lift`, or from MCP,
-  with no deploy.
+  who uses it. The Network page's **Links** tab shows every link at once,
+  also those to the managed databases you can see, drawn as plain circles.
+  Click an app or a database to put it in the centre, with what opens it on
+  the left and what it opens on the right, and **Show all** to go back.
+  Whoever may deploy the provider can approve or revoke a consumer there,
+  with `docktrine links approve|revoke|lift`, or from MCP, with no deploy. A
+  database's links are approved and changed on its own page instead, one
+  click away.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-dark.png">
-  <img src="assets/screenshots/network-links-light.png" alt="Links on the Network page: analytics in the centre, the three apps that open it on the left, one of them waiting for approval, the wiki it opens on the right, and the other apps further out">
+  <img src="assets/screenshots/network-links-light.png" alt="Links on the Network page: analytics in the centre, the three apps that open it on the left, one of them waiting for approval, the wiki it opens on the right, and the other apps and databases further out">
 </picture>
 
 The nodes' agents must be as new as the gateway. Docktrine upgrades each
