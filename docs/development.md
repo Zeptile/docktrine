@@ -43,7 +43,7 @@ go test ./...
 | `internal/npm` | Nginx Proxy Manager API client |
 | `internal/secrets` | Secret encryption |
 | `internal/database` | SQLite storage |
-| `internal/storage` | Where backups, streams and images are kept: one interface, its backends, and the test suite they share |
+| `internal/storage` | Where backups, streams and images are kept: one interface, its backends, encryption around any of them, and the test suite they share |
 | `web` | Svelte UI; its pages are built from [shared parts](ui.md) |
 | `deploy` | Running Docktrine on the gateway |
 

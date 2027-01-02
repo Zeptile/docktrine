@@ -8,7 +8,7 @@
 //	objects put   -disk /data/files -list - -count 1000
 //
 // -dir writes files in the simplest way, -disk as Docktrine does
-// (internal/storage).
+// (internal/storage), encrypted with -encrypt PASSPHRASE.
 //
 // An object goes on the list only once the store has confirmed it, so
 // everything listed must be there, whatever happened since. One that got no
@@ -62,6 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	s3URL := f.String("s3", "", "the store's address and the bucket: http://host:port/bucket")
 	dir := f.String("dir", "", "a directory, in place of S3")
 	disk := f.String("disk", "", "a directory that exists, used through Docktrine's own storage code")
+	passphrase := f.String("encrypt", "", "with -disk: encrypt the objects, with a key made from this")
 	list := f.String("list", "", "the list of checksums; - is standard output (put) or input (check)")
 	parallel := f.Int("parallel", 4, "how many objects at the same time")
 	timeout := f.Duration("timeout", 30*time.Second, "how long one object may take")
@@ -89,6 +90,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return errors.New("-list is missing")
 	case given(*s3URL, *dir, *disk) != 1:
 		return errors.New("give one of -s3, -dir and -disk")
+	case *passphrase != "" && *disk == "":
+		return errors.New("-encrypt only goes with -disk")
 	case *parallel < 1:
 		return errors.New("-parallel must be at least 1")
 	}
@@ -99,7 +102,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case *s3URL != "":
 		s, err = newS3(*s3URL)
 	case *disk != "":
-		s, err = newDisk(*disk)
+		s, err = newDisk(*disk, *passphrase)
 	}
 	if err != nil {
 		return err
