@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "baseUrl": "../..", "target": "ES2022", "module": "ESNext", "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["svelte", "node"] },
+  "include": ["**/*.ts", "**/*.svelte", "../../src/app.d.ts"]
+}
