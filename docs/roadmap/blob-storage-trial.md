@@ -712,3 +712,34 @@ it, and could after `repair tables`.
 - For SeaweedFS: 2 GB of memory for a node at least (an estimate: 1 GB was too
   little, more wasn't tried), and few parts and reads at a time.
 - Ask for a link again when a node gets 400 as well as 403.
+
+## Before building the gate (step 7)
+
+On 2027-01-02, on one machine: a throwaway S3 endpoint of 400 lines that
+encrypts in the [format of the design](blob-storage-details.md#encryption-format)
+and keeps objects in a directory, with Litestream v0.5.22 on it. It isn't in the
+repository; step 16 builds the real one.
+
+| Tried | Found |
+| --- | --- |
+| What Litestream sends | `PUT` of whole files with their length and SHA-256, `GET` with a range from 0, `HEAD` and `ListObjectsV2`. Nothing in chunks or parts, with files up to 2 MB |
+| `retention.enabled: false` | No deletes at all in 110 s, against 26 requests for 92 files with it on. So nodes need no right to delete |
+| Cleaning up ourselves | 139 of 153 files removed by the design's rule; the restored file was the same, byte for byte |
+| Access ended while it writes | 65 reads and 1 write refused, nothing new arrived. The app's writes went on, 3 ms at most. Stopped then, Litestream exits with 1 |
+| Restored to the last number before the cut | Whole, and the same again after a later file had been let into the old stream |
+| **Going back to a moment** | Litestream asks with `HEAD` for `x-amz-meta-litestream-timestamp`. **Without it, and with the store's dates changed as after a copy, it restored the newest version without a word.** With the time taken from the file itself it was right |
+| An object changed, cut short, or swapped with another | Always refused, and no file restored. But Litestream tried again and again, and was still at it when it was stopped after 15 s. A missing one ends at once, with the reason |
+| Litestream killed 56 times, 4 databases | It never sent a name twice, and all 1,041 rows of each were there |
+| A restored file against the database, both merged (`wal_checkpoint(TRUNCATE)`) | The same, byte for byte, 2 of 2 |
+
+**Which containers Docker starts after a power cut** (Docker in a container,
+killed, and started again):
+
+| Restart setting | Killed | Stopped in order |
+| --- | --- | --- |
+| `unless-stopped` | starts | starts |
+| `on-failure` | **starts** | **starts** |
+| `no` | stays stopped | stays stopped |
+
+Not tried: files large enough for uploads in parts, a real provider, and the
+gate's signature check, which the throwaway one didn't have.
