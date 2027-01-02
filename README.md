@@ -9,7 +9,7 @@
 [![Latest release](https://raw.githubusercontent.com/Zeptile/docktrine/badges/release.svg)](https://github.com/Zeptile/docktrine/releases/latest)
 [![CI](https://raw.githubusercontent.com/Zeptile/docktrine/badges/ci.svg)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly CVE scan](https://raw.githubusercontent.com/Zeptile/docktrine/badges/cve-scan.svg)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
-[![License: MIT](docs/assets/badges/license.svg)](LICENSE)<br>
+[![License: Apache-2.0](docs/assets/badges/license.svg)](LICENSE)<br>
 ![Go 1.27+](docs/assets/badges/go.svg)
 ![Svelte 5](docs/assets/badges/svelte.svg)
 ![Docker](docs/assets/badges/docker.svg)
@@ -334,4 +334,8 @@ Working on Docktrine itself: [Development](docs/development.md) and
 
 ## License
 
-[MIT](LICENSE)
+Copyright 2024 Zeptile Software. Licensed under the
+[Apache License 2.0](LICENSE).
+
+v0.5.5 and earlier were released under the MIT license, and stay available
+under it.

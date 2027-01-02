@@ -65,7 +65,7 @@ def badge(label, value="", color=BRASS, icon=None):
 
 def static():
     return {
-        "license": badge("license", "MIT"),
+        "license": badge("license", "Apache-2.0"),
         "go": badge("Go 1.27+", icon="go"),
         "svelte": badge("Svelte 5", icon="svelte"),
         "docker": badge("Docker", icon="docker"),
