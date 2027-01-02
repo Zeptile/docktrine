@@ -133,18 +133,38 @@ finds the second for Docktrine's own copy.
 
 ## Backends
 
-One interface in `internal/storage`: `Put(name, size, reader)`, `Get(name, from,
-to)`, `Stat`, `List(prefix, after)`, `Delete(names)`, and, where there is one,
-`Link(name, method, for how long)` and uploads in parts.
+One interface, `Store` in `internal/storage`: `Put(name, size, reader)`,
+`Get(name, from, to)`, `Stat`, `List(prefix, after)`, `Delete(names)`, `Sweep` for
+what unfinished writes left, and, where there is one, `PutNew` and, from the steps
+that need them, `Link(name, method, for how long)` and uploads in parts. What each
+must do is written there, and `internal/storage/storagetest` tests it on every
+backend.
 
 | | Disk here | Disk of a node | Outside S3 | Cluster |
 | --- | --- | --- | --- | --- |
-| Parts of an object | yes | yes | yes | yes |
-| Uploads in parts | not needed | not needed | yes | yes |
+| Parts of an object | yes | yes | tested | yes |
+| Objects over 5 GB | yes | yes | with uploads in parts | with uploads in parts |
 | Links that run out | no | no | tested when added | yes |
 | Write only if it isn't there | yes | yes | tested; never relied on | **no, and says yes** |
 | Versioning, object lock | no | no | tested | **no, and says yes to lock** |
 
+What each use needs, as `Needs` in the same package says:
+
+| | Can't do without | Better with |
+| --- | --- | --- |
+| Docktrine's own database, streams | parts of an object, objects over 5 GB | |
+| Volume backups | objects over 5 GB | links: else the gateway carries the data |
+| Images | parts of an object, objects over 5 GB | links: nodes fetch them straight |
+| PostgreSQL snapshots | S3 itself, as pgBackRest doesn't go through the interface | |
+
+- **Nothing needs "only if it isn't there", versioning or object lock.** The
+  cluster has none of them. A test makes sure it stays so.
+- **Names** are letters, digits, `-`, `_` and `.`, in parts with `/` between them
+  that don't start with a dot. No name is also the start of another (`a` and
+  `a/b`): a disk can't have both.
+- **A directory that isn't there is an error,** never an empty store, and is
+  never made. When a disk isn't mounted but its empty directory is there, only
+  the missing `about.json` tells: look for it before using a destination.
 - **Tested by doing it, never by the answer alone:** to add a destination,
   Docktrine writes an object, writes it again with `If-None-Match: *` and looks
   which one is there. The results are kept in `provides`.

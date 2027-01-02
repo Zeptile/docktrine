@@ -175,7 +175,16 @@ Change one only with the reason in the notes.
 
 ## Storage interface
 
-- [ ] **9. Interface and local disk.** One internal interface, with what each use needs (ranges, conditional writes, multipart) stated per backend. One shared test suite, run against local disk first.
+- [x] **9. Interface and local disk.** One internal interface, with what each use needs (ranges, conditional writes, multipart) stated per backend. One shared test suite, run against local disk first.
+  - **Notes (step 9):**
+    - `internal/storage`: `Store` says what a backend must do, `uses.go` what each use needs. A backend's test calls `storagetest.Run` with a function that gives an empty store each time; its own tests are only for what is special about it.
+    - Step 10: add `Link` and uploads in parts as optional interfaces, like `NewPutter`, with their tests in the suite. They aren't there yet, as nothing could have tested them. `Put` takes any size, so the S3 backend splits large ones itself. `Provides` is the JSON for `provides`; set `PutNew` only from the trial of writing twice.
+    - Step 10, easy to miss: `Get` of a part of an empty object is `ErrRange`, and so is an empty part, which S3 has no way to ask for. An unreachable store or a missing bucket must never be `ErrNotFound`.
+    - Step 11: an encrypting layer can be a `Store` around another, but sizes in `Stat` and `List` are then the stored ones unless it converts them.
+    - Nothing calls `Sweep` yet. Step 12 does, once a day, with a day ago. Nothing makes `about.json` either: step 12 or 14 writes it and looks for it, as an unmounted disk's empty directory looks like an empty store.
+    - `List` on a disk reads a whole directory for each page of 1,000. Fine for the layout as designed; don't put hundreds of thousands of files in one directory.
+    - Tried on three machines: 12 power cuts and 5 kills during writes lost none of the confirmed objects, while files written without syncing lost some in every cut that had them. `objects put -disk` on the test bed does it again.
+    - Trap: `go test ./internal/exclusions` fails where the generated `docs/swagger.yaml` is. It isn't in the repository, so CI passes.
 - [ ] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins. <!-- step: parallel -->
 - [ ] **11. Encryption and integrity.** Data is encrypted before it leaves a node, in pieces so ranges still work. Checksums when writing and reading; a changed, shortened or swapped object is refused. <!-- step: parallel -->
 - [ ] **12. Volume backups on the interface.** Backups can go to a destination as well as, or in place of, the app's own node. Retention per destination; an interrupted one is never listed as good. Existing backups still restore.

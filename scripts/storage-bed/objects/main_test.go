@@ -84,6 +84,23 @@ func TestLists(t *testing.T) {
 	}
 }
 
+func TestDisk(t *testing.T) {
+	dir := t.TempDir()
+	list, stderr, err := objects(t, "", "put", "-disk", dir, "-list", "-", "-count", "5", "-max", "5000", "-prefix", "p")
+	if err != nil {
+		t.Fatal(err, stderr)
+	}
+	if err := os.Remove(filepath.Join(dir, "p/000003")); err != nil {
+		t.Fatal(err)
+	}
+	if stdout, _, err := objects(t, list, "check", "-disk", dir, "-list", "-"); err == nil || stdout != "p/000003  missing\n" {
+		t.Errorf("got %q, %v", stdout, err)
+	}
+	if _, _, err := objects(t, "", "put", "-disk", dir, "-dir", dir, "-list", "-"); err == nil {
+		t.Error("takes two places at once")
+	}
+}
+
 func TestS3(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
