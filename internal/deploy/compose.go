@@ -161,7 +161,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
-	if err := checkNodeCPUs(ctx, cli, t, log); err != nil {
+	if err := checkNodeCPUs(ctx, cli, t.server.Name, stackResources(t.spec.Resources, doc), log); err != nil {
 		return err
 	}
 

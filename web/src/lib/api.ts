@@ -1691,6 +1691,8 @@ export interface StackService {
   // The compose file's own limits
   memory_bytes?: number;
   cpus?: number;
+  // It only runs with one of these on
+  profiles?: string[];
 }
 
 export interface StackVariable {
@@ -1752,6 +1754,8 @@ export interface PreflightRequest {
   sandbox?: boolean;
   security?: SecurityProfile;
   resources?: Resources;
+  // The services that have profiles, and which
+  profiles?: Record<string, string[]>;
 }
 
 export type CheckStatus = "ok" | "info" | "warning" | "failed";

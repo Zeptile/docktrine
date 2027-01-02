@@ -35,6 +35,9 @@ type PreflightRequest struct {
 	Security *manifest.Security `json:"security,omitempty"`
 	// The deploy's resources:
 	Resources *manifest.Resources `json:"resources,omitempty"`
+	// The compose file's services that have profiles, and which, from
+	// inspecting the stack
+	Profiles map[string][]string `json:"profiles,omitempty"`
 	// It's a compose app
 	Stack bool `json:"stack,omitempty"`
 	// What the compose file gives beyond each profile, from inspecting the

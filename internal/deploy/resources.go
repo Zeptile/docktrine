@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -109,7 +110,20 @@ func fileLimits(svc map[string]any) (memory int64, cpus float64) {
 			cpus = n
 		}
 	}
+	// The same in other words
+	if quota, ok := parseNumber(svc["cpu_quota"]); cpus == 0 && ok && quota > 0 {
+		period, _ := parseNumber(svc["cpu_period"])
+		cpus = quotaCPUs(int64(quota), int64(period))
+	}
 	return memory, cpus
+}
+
+func quotaCPUs(quota, period int64) float64 {
+	if period <= 0 {
+		// The kernel's own
+		period = 100000
+	}
+	return float64(quota) / float64(period)
 }
 
 // namedLimits are the limits of resources: with what each is for, "" for an
@@ -144,32 +158,83 @@ func overNode(r *manifest.Resources, cpus int, memory int64) (refused, pointless
 	return refused, pointless
 }
 
+// onlyServices leaves out the limits of a stack's services that don't run.
+func onlyServices(r *manifest.Resources, runs func(name string) bool) *manifest.Resources {
+	if r == nil || len(r.Services) == 0 {
+		return r
+	}
+	out := manifest.Resources{Services: map[string]manifest.Resources{}}
+	for name, own := range r.Services {
+		if runs(name) {
+			out.Services[name] = own
+		}
+	}
+	if len(out.Services) == 0 {
+		return nil
+	}
+	return &out
+}
+
+// stackResources are the limits of the services in a stack as compose
+// resolved it, which has none of the profiles that are off.
+func stackResources(r *manifest.Resources, doc map[string]any) *manifest.Resources {
+	services, _ := doc["services"].(map[string]any)
+	return onlyServices(r, func(name string) bool { return services[name] != nil })
+}
+
+// profileOn says whether compose starts a service with these profiles, by
+// the stack's COMPOSE_PROFILES.
+func profileOn(profiles []string, chosen string) bool {
+	if len(profiles) == 0 {
+		return true
+	}
+	for _, c := range strings.Split(chosen, ",") {
+		if c = strings.TrimSpace(c); c == "*" || slices.Contains(profiles, c) {
+			return true
+		}
+	}
+	return false
+}
+
 // checkNodeCPUs refuses limits the node's Docker would, before anything
 // that runs is stopped.
-func checkNodeCPUs(ctx context.Context, cli *client.Client, t target, log printer) error {
-	if t.spec.Resources == nil {
+func checkNodeCPUs(ctx context.Context, cli *client.Client, node string, r *manifest.Resources, log printer) error {
+	if r == nil {
 		return nil
 	}
 	info, err := cli.Info(ctx)
 	if err != nil {
 		return err
 	}
-	refused, pointless := overNode(t.spec.Resources, info.NCPU, info.MemTotal)
+	refused, pointless := overNode(r, info.NCPU, info.MemTotal)
 	if len(refused) > 0 {
-		return fmt.Errorf("resources: %s is more than %s has: %d %s", strings.Join(refused, ", "), t.server.Name, info.NCPU, plural(info.NCPU, "CPU", "CPUs"))
+		return fmt.Errorf("resources: %s is more than %s has: %d %s", strings.Join(refused, ", "), node, info.NCPU, plural(info.NCPU, "CPU", "CPUs"))
 	}
 	if len(pointless) > 0 {
-		log.Printf("Note: a memory limit of %s is more than %s has, so it limits nothing there", strings.Join(pointless, ", "), t.server.Name)
+		log.Printf("Note: a memory limit of %s is more than %s has, so it limits nothing there", strings.Join(pointless, ", "), node)
 	}
 	return nil
 }
 
+func checkServerCPUs(ctx context.Context, server *database.Server, r *manifest.Resources) error {
+	cli, err := connect(server)
+	if err != nil {
+		return err
+	}
+	defer cli.Close()
+	// Notes come with each replica
+	return checkNodeCPUs(ctx, cli, server.Name, r, quiet{})
+}
+
 // limitsCheck is the preflight's look at resources:, nil without any.
 func limitsCheck(req PreflightRequest, node string, cpus, memMB int) *Check {
-	if req.Resources == nil {
+	resources := onlyServices(req.Resources, func(name string) bool {
+		return profileOn(req.Profiles[name], req.Variables["COMPOSE_PROFILES"])
+	})
+	if resources == nil {
 		return nil
 	}
-	refused, pointless := overNode(req.Resources, cpus, int64(memMB+1)<<20)
+	refused, pointless := overNode(resources, cpus, int64(memMB+1)<<20)
 	switch {
 	case len(refused) > 0:
 		return &Check{ID: "limits", Status: CheckFailed, Title: "A CPU limit is more than the node has",
@@ -178,14 +243,14 @@ func limitsCheck(req PreflightRequest, node string, cpus, memMB int) *Check {
 		return &Check{ID: "limits", Status: CheckWarning, Title: "A memory limit is more than the node has",
 			Detail: fmt.Sprintf("%s, and %s has %s, so it limits nothing.", strings.Join(pointless, ", "), node, formatMemory(memMB))}
 	}
-	if req.Requirements != nil && len(req.Resources.Services) == 0 {
-		need, limit := req.Requirements.Applicable(req.Variables).MemoryMB, req.Resources.MemoryBytes()
+	if req.Requirements != nil && len(resources.Services) == 0 {
+		need, limit := req.Requirements.Applicable(req.Variables).MemoryMB, resources.MemoryBytes()
 		if limit > 0 && limit < int64(need)<<20 {
 			return &Check{ID: "limits", Status: CheckWarning, Title: "The memory limit is less than it needs",
-				Detail: fmt.Sprintf("It needs %s and may use %s. Out of memory, it's killed and starts again.", formatMemory(need), req.Resources.Memory)}
+				Detail: fmt.Sprintf("It needs %s and may use %s. Out of memory, it's killed and starts again.", formatMemory(need), resources.Memory)}
 		}
 	}
-	return &Check{ID: "limits", Status: CheckOK, Title: "The limits fit the node", Detail: "At most " + req.Resources.Describe() + "."}
+	return &Check{ID: "limits", Status: CheckOK, Title: "The limits fit the node", Detail: "At most " + resources.Describe() + "."}
 }
 
 // hadOOM says whether the kernel killed something in a container for its
@@ -194,8 +259,17 @@ func limitsCheck(req PreflightRequest, node string, cpus, memMB int) *Check {
 func hadOOM(ctx context.Context, cli *client.Client, in container.InspectResponse) bool {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	// The node's clock for the start; until now, or it would go on listening
-	messages, errs := cli.Events(ctx, events.ListOptions{Since: in.Created, Until: strconv.FormatInt(time.Now().Unix()+1, 10),
+	// Until now, or it would go on listening. Now by the node's clock, as its
+	// start is: Docker refuses an end before the start
+	info, err := cli.Info(ctx)
+	if err != nil {
+		return false
+	}
+	now, err := time.Parse(time.RFC3339Nano, info.SystemTime)
+	if err != nil {
+		return false
+	}
+	messages, errs := cli.Events(ctx, events.ListOptions{Since: in.Created, Until: strconv.FormatInt(now.Unix()+1, 10),
 		Filters: filters.NewArgs(filters.Arg("container", in.ID), filters.Arg("event", "oom"))})
 	select {
 	case <-messages:
@@ -285,12 +359,7 @@ func cpuLimit(host *container.HostConfig) float64 {
 		return float64(host.NanoCPUs) / 1e9
 	}
 	if host.CPUQuota > 0 {
-		period := host.CPUPeriod
-		if period == 0 {
-			// The kernel's own
-			period = 100000
-		}
-		return float64(host.CPUQuota) / float64(period)
+		return quotaCPUs(host.CPUQuota, host.CPUPeriod)
 	}
 	return 0
 }

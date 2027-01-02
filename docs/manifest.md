@@ -92,13 +92,17 @@ that service; the others keep theirs:
 - Past its memory a container is killed and starts again. At its CPUs it only
   slows down. Where the node has swap, it may also swap as much again as its
   memory limit: Docker's default.
-- Each part left out has no limit, also when an earlier deploy had one.
+- Each part left out has no limit, also when an earlier deploy had one. In a
+  compose app it's what the compose file says, or no limit.
 - They're limits, not reservations: nothing is set aside, and where
   [replicas](#replicas) go doesn't depend on them. Each replica has them in full.
-- More CPUs than the node has are refused before anything stops. More memory
-  than it has only gets a note in the deploy log.
-- A new version that runs out of memory while it starts fails its deploy, and
-  the old one keeps serving.
+- More CPUs than the node has are refused before anything stops, on any
+  replica's node. More memory than it has only gets a note in the deploy log.
+- A new version that runs out of memory while it starts fails its deploy. An
+  image app's old container keeps serving; one that publishes a port of the
+  node stops first, and is started again. A compose app's containers are
+  replaced in place, so there the old version is gone: fix the limit or
+  [roll back](cli.md).
 - The environment's page shows what each container uses, of how much it may.
   Previews take the `preview` environment's.
 

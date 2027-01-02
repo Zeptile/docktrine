@@ -55,7 +55,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 			return err
 		}
 	}
-	if err := checkNodeCPUs(ctx, cli, t, log); err != nil {
+	if err := checkNodeCPUs(ctx, cli, t.server.Name, t.spec.Resources, log); err != nil {
 		return err
 	}
 	if !t.keepImages || !hasImage(ctx, cli, t.spec.Image) {

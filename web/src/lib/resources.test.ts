@@ -5,7 +5,7 @@ import { cpuCount, cpuShare, describeLimits, fromResources, limitProblems, memor
 const row = (memory = "", cpus = "", service = "") => ({ service, memory, cpus });
 
 test("memory as people type it", () => {
-  for (const [typed, want] of [["512", "512MB"], ["512mb", "512MB"], ["2 g", "2GB"], ["1.5GiB", "1.5GB"], ["512b", null], ["lots", null], ["-1", null]] as const)
+  for (const [typed, want] of [["512", "512MB"], ["512mb", "512MB"], ["2 g", "2GB"], ["1.5GiB", "1.5GB"], ["6291457b", "6291457B"], ["512ib", null], ["lots", null], ["-1", null]] as const)
     assert.equal(tidyMemory(typed), want, typed);
 });
 
@@ -26,7 +26,8 @@ test("a stack", () => {
 test("problems", () => {
   assert.deepEqual(limitProblems([row()], false), []);
   assert.deepEqual(limitProblems([row("512", "0.5")], false), []);
-  for (const bad of [row("5MB"), row("x"), row("", "0"), row("", "-1"), row("", "x")]) assert.equal(limitProblems([bad], false).length, 1, JSON.stringify(bad));
+  assert.deepEqual(limitProblems([row("6291457B", "4096")], false), []);
+  for (const bad of [row("5MB"), row("6291455B"), row("x"), row("", "Infinity"), row("", "1e309"), row("", "4097"), row("", "0"), row("", "-1"), row("", "x")]) assert.equal(limitProblems([bad], false).length, 1, JSON.stringify(bad));
   assert.match(limitProblems([row("", "", "web")], true)[0], /remove its line/);
   assert.match(limitProblems([row("1GB")], true)[0], /Pick the service/);
   assert.match(limitProblems([row("1GB", "", "web"), row("", "1", "web")], true)[0], /two lines/);

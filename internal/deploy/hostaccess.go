@@ -124,19 +124,7 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if t.env, err = d.environmentVariables(d.beforeLinks(t.spec)); err != nil {
 		return nil, err
 	}
-	composePath, _, err := stackFiles(ctx, t.spec, root, quiet{})
-	if err != nil {
-		return nil, err
-	}
-	env, err := stackEnv(t, root, composePath)
-	if err != nil {
-		return nil, err
-	}
-	if err := writeShared(filepath.Join(filepath.Dir(composePath), ".env"), env); err != nil {
-		return nil, err
-	}
-	own, environ := t.composeCommand(work, composePath)
-	doc, err := composeConfig(ctx, environ, own)
+	doc, err := t.readStack(ctx, work, root)
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +140,24 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	reasons := composeHostAccessOf(ctx, cli, t, doc, stackRoot)
 	below, err := beyondStack(doc, *t.spec.Security.Resolved(), minimumOf(t.server))
 	return append(reasons, belowMinimum(below, t.server)...), err
+}
+
+// readStack is the stack as compose resolves it with t.env, without the
+// services of profiles that are off. Its files go in root.
+func (t target) readStack(ctx context.Context, work, root string) (map[string]any, error) {
+	composePath, _, err := stackFiles(ctx, t.spec, root, quiet{})
+	if err != nil {
+		return nil, err
+	}
+	env, err := stackEnv(t, root, composePath)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeShared(filepath.Join(filepath.Dir(composePath), ".env"), env); err != nil {
+		return nil, err
+	}
+	own, environ := t.composeCommand(work, composePath)
+	return composeConfig(ctx, environ, own)
 }
 
 type quiet struct{}

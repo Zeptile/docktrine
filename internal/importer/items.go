@@ -208,6 +208,9 @@ func buildContainer(src *itemSource, item *Item, opts Options, refuse func(strin
 		if host.CPUShares > 0 || host.CpusetCpus != "" {
 			dropped = append(dropped, "its CPU shares or pinning")
 		}
+		if ownSwap(host) {
+			dropped = append(dropped, "its own swap limit")
+		}
 		if len(host.ExtraHosts) > 0 {
 			dropped = append(dropped, "extra hosts")
 		}
@@ -378,6 +381,13 @@ func dedupe(list []string) []string {
 var _ = types.ContainerJSON{}
 
 type portKey = nat.Port
+
+// ownSwap says whether a container with a memory limit may swap more or less
+// than Docker lets it by itself, as much again as the memory: all a deploy
+// gives it. MemorySwap is both together, -1 for no limit on swap.
+func ownSwap(host *container.HostConfig) bool {
+	return host.Memory > 0 && host.MemorySwap != 0 && host.MemorySwap != 2*host.Memory
+}
 
 // limitsOf are a container's own memory and CPU limits, for its deploys to
 // keep; nil without any.

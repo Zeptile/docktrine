@@ -15,14 +15,18 @@ const size = /^(\d+(?:\.\d+)?)\s*([kmgt]?)(i?b?)$/i;
 export function tidyMemory(s: string): string | null {
   const m = s.trim().match(size);
   if (!m) return null;
-  if (!m[2]) return m[3] ? null : `${m[1]}MB`;
+  // 6291457B: the API writes bytes when it's no whole number of KB
+  if (!m[2]) return !m[3] ? `${m[1]}MB` : /^b$/i.test(m[3]) ? `${m[1]}B` : null;
   return `${m[1]}${m[2].toUpperCase()}B`;
 }
 
 function memoryBytes(s: string): number {
   const m = tidyMemory(s)?.match(size);
-  return m ? Number(m[1]) * 1024 ** ("kmgt".indexOf(m[2].toLowerCase()) + 1) : NaN;
+  return m ? Number(m[1]) * 1024 ** (m[2] ? "kmgt".indexOf(m[2].toLowerCase()) + 1 : 0) : NaN;
 }
+
+// As the API: internal/manifest/resources.go
+const cpusFit = (n: number) => n >= 0.01 && n <= 4096;
 
 const blank = (r: LimitRow) => !r.memory.trim() && !r.cpus.trim();
 
@@ -32,7 +36,7 @@ export function limitProblems(rows: LimitRow[], stack: boolean): string[] {
   const of = (r: LimitRow) => (stack && r.service ? ` of ${r.service}` : "");
   for (const r of rows) {
     if (r.memory.trim() && !(memoryBytes(r.memory) >= 6 * 1024 ** 2)) p.push(`Give the memory limit${of(r)} as 512MB or 2GB, at least 6MB.`);
-    if (r.cpus.trim() && !(Number(r.cpus) >= 0.01)) p.push(`Give the CPU limit${of(r)} as a number like 0.5 or 2.`);
+    if (r.cpus.trim() && !cpusFit(Number(r.cpus))) p.push(`Give the CPU limit${of(r)} as a number like 0.5 or 2.`);
     if (stack && r.service && blank(r)) p.push(`Give ${r.service} a memory or CPU limit, or remove its line.`);
     if (stack && !r.service && !blank(r)) p.push("Pick the service each limit is for.");
   }

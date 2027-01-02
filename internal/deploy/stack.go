@@ -207,6 +207,8 @@ type StackService struct {
 	// The limits the file itself gives it, where they can be read: 0 for none
 	MemoryBytes int64   `json:"memory_bytes,omitempty"`
 	CPUs        float64 `json:"cpus,omitempty"`
+	// It only runs with one of these on
+	Profiles []string `json:"profiles,omitempty"`
 }
 
 type StackPort struct {
@@ -344,6 +346,10 @@ func describeService(name string, svc map[string]any) StackService {
 	s.Image, _ = svc["image"].(string)
 	_, s.Build = svc["build"]
 	s.MemoryBytes, s.CPUs = fileLimits(svc)
+	profiles, _ := svc["profiles"].([]any)
+	for _, p := range profiles {
+		s.Profiles = append(s.Profiles, fmt.Sprint(p))
+	}
 
 	seen := map[int]bool{}
 	add := func(p StackPort) {

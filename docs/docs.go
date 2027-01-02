@@ -12297,6 +12297,16 @@ const docTemplate = `{
                         "$ref": "#/definitions/deploy.PreflightPort"
                     }
                 },
+                "profiles": {
+                    "description": "The compose file's services that have profiles, and which, from\ninspecting the stack",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "requirements": {
                     "description": "From inspecting the stack",
                     "allOf": [
@@ -12840,6 +12850,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/deploy.StackPort"
+                    }
+                },
+                "profiles": {
+                    "description": "It only runs with one of these on",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 }
             }

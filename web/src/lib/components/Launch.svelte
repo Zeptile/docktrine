@@ -252,6 +252,7 @@
       sandbox: kind !== "image" ? stack?.sandbox : undefined,
       security: sentSecurity,
       resources: limitProblems(limits, kind !== "image").length ? undefined : resources,
+      profiles: kind !== "image" ? Object.fromEntries((stack?.services ?? []).flatMap((s) => (s.profiles ? [[s.name, s.profiles]] : []))) : undefined,
     };
   });
 
