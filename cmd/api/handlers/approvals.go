@@ -329,7 +329,15 @@ func (h *Handler) approvalTitle(a *database.Approval) string {
 		}
 		return fmt.Sprintf("Scale %s to %d", env, b.Replicas)
 	case "backup.restore":
-		return "Restore backup #" + part(5) + " of " + env + ", and deploy it again"
+		var b struct {
+			Node string `json:"node"`
+		}
+		read(&b)
+		on := ""
+		if b.Node != "" {
+			on = " on " + b.Node
+		}
+		return "Restore backup #" + part(5) + " of " + env + on + ", and deploy it again"
 	}
 	return a.Method + " " + path
 }

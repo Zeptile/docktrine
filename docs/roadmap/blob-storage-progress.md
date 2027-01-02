@@ -221,7 +221,17 @@ Change one only with the reason in the notes.
     - Step 14: removing a destination needs its copies and `storage_uses` rows gone first (foreign keys).
     - Trap: this machine's firewall drops what containers send to the host, so links failed silently and all went through Docktrine. `scripts/storage-bed/backups.sh` runs the test in a container for that, and checks which way the data went.
     - Tried with Versity Gateway over HTTPS: kill -9 while sending, a cut network, a full disk on the node, and backups of the release before in both directions. Not with a second node or over the private network.
-- [ ] **13. Restore on another node.** Restore an environment's backup on a different node when its own is gone. Two nodes can each hold a copy of the other's backups, without a cluster.
+- [x] **13. Restore on another node.** Restore an environment's backup on a different node when its own is gone. Two nodes can each hold a copy of the other's backups, without a cluster.
+  - **Notes (step 13):**
+    - `internal/deploy/restore.go` restores, also on another node; `nodedisk.go` beside it has a node's disk as a destination, of the kind `node`. The protocol is in `internal/storage/nodedisk`, and runs on the node as `docktrine-wg disk`.
+    - **Open destinations with `Deployer.openStore`, try them with `CheckDestination`**: `destinations.Open` and `Check` only know S3, as they have no connection to nodes.
+    - Step 14: `AddNodeDisk` has no route yet; it lets Docktrine write to a directory of the node, so it needs a permission for the node. `node` is in the API and in MCP's `restore_backup`, but not in the UI. There are no CLI commands for backups at all. `RestoreResult.node` and `message` say what to show.
+    - `placesFrom`, not `BackupPlaces`, says where an app's backups go: its own node's disk counts as the node. Both nodes' disks as everyone's places is how two nodes keep each other's.
+    - Without `node`, a restore goes to where the environment is now. It was the backup's node before, which is wrong after a move.
+    - **Step 29:** a node that was away starts the old containers again, and nothing stops them yet; the answer and the docs say so. A restore is to write a `storage_kept` row with `why` restored. `stopOld` and `keepStopped` do it for a node that answers.
+    - `storage.Streamer` takes an object without its size or parts. `Disk` has it, so a cluster or gateway disk can get backups the same way.
+    - Trap: Docker copies a container's two outputs separately, so data can arrive before the line that announces it, and then both sides wait. The helper sends data only once it's told to. It hung about every third run, and never in tests without Docker.
+    - Not done: Docktrine killed in the middle of a restore leaves volumes half filled, as before; restoring again replaces them. Only tried with Docker in Docker over TCP, not over SSH or with a power cut. `scripts/storage-bed/restore.sh` runs it all in 2 minutes.
 - [ ] **14. Destinations and backups for people.** API, CLI, MCP and UI: destinations, where each app's backups are, how old the newest restorable one is, a plain warning when no copy is off the node, and alerts when a backup fails or is late.
 
 ## Docktrine's own database

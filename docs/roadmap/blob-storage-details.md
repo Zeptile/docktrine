@@ -181,8 +181,21 @@ What each use needs, as `Needs` in the same package says:
   Docktrine writes an object, writes it again with `If-None-Match: *` and looks
   which one is there. The results are kept in `provides`.
 - **The disk of a node** is reached through Docker, as backups are today: a
-  helper container writes what Docktrine hands it. No port is opened. Docktrine
-  passes the data from one node to the other, already encrypted.
+  helper container (`docktrine-wg disk`, `internal/storage/nodedisk`) writes what
+  Docktrine hands it. No port is opened. Docktrine passes the data from one node to
+  the other, already encrypted.
+  - It's in `/var/lib/docktrine/storage`, which Docktrine makes, or in a directory
+    that exists. A node has one destination at most: a second would be lost with the
+    first.
+  - **Nothing is done without `about.json`.** When the disk isn't mounted, a
+    directory that looks empty would else mean that every copy is gone, and that
+    deleting worked.
+  - A file becomes an object only when Docktrine said that it's complete and the
+    checksum is right. Both sides say that they live, and give up after 2 minutes of
+    silence.
+  - Writing stops when less than 512 MB would stay free: apps use that disk too.
+  - It needs no size and no parts (`Streamer`), so Docktrine has little of it in
+    memory.
 - **A server that isn't there or too busy says nothing about what it can do:** then
   the trial fails as a whole. Whatever the trial didn't see, Docktrine doesn't ask
   for later, even where the server would say yes.
@@ -641,6 +654,23 @@ about 5 seconds. The docs and the setting say so. Other apps stay on
 copy that is damaged or can't be reached never costs the data that is there. The
 node's own is tried first, then the others. Docktrine decrypts a copy and hands it
 to the node, in a volume that goes when Docktrine does.
+
+**On another node** (`internal/deploy/restore.go`), a restore is for when the app's
+own is gone. Two nodes can each have the other's disk as a destination.
+
+- **A node's disk is no other place for the apps on that node.** With both disks as
+  everyone's places, an app is backed up on its own node as today, and encrypted on
+  the other.
+- **Without a node given** it's where the environment is now, not where the backup was
+  taken. Those differ after a move.
+- The copies are tried first and the old node last, as that is probably gone.
+- **The app on the old node runs until the data is on the new one.** Then it's
+  stopped there, gets the restart policy `no`, and is deployed on the new one.
+  When the deploy is refused, it starts again on the old one.
+- A volume there that isn't the environment's is never written over. Volumes that
+  were made for a restore that failed are removed.
+- **If the old node doesn't answer,** its containers start again with it. The answer
+  says so; the list of [old copies](#the-old-copy) will stop them.
 
 An environment's `backups` row stays what it is today. When there is no copy on
 its own node, its status is `elsewhere`, which an older release doesn't offer to

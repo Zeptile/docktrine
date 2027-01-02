@@ -655,19 +655,23 @@ var tools = []tool{
 	},
 	{
 		Name: "restore_backup", Title: "Restore a backup",
-		Description: "Replace an environment's volumes with a backup's. Data written since the backup is lost. With redeploy, also deploy again what ran when it was taken.",
+		Description: "Replace an environment's volumes with a backup's. Data written since the backup is lost. With redeploy, also deploy again what ran when it was taken. With node, restore it on another node, as when its own is gone: redeploy moves the environment there. Tell the user what the message says about the old node and docktrine.yaml.",
 		Permission:  access.BackupsManage, Destructive: true,
 		Properties: envProps(map[string]any{
 			"backup_id": num("Backup ID, from list_backups"),
 			"redeploy":  flag("Also redeploy what ran when the backup was taken"),
+			"node":      str("Restore it on this node; where the environment is if left out"),
 			"confirm":   confirmProp,
 		}),
 		Required: []string{"app", "env", "backup_id", "confirm"},
 		Build: func(a *args) request {
 			path := a.env()
 			a.confirm(a.str("app") + "/" + a.str("env"))
-			return request{method: "POST", path: path + "/backups/" + a.id("backup_id") + "/restore",
-				body: map[string]any{"redeploy": a.boolean("redeploy")}}
+			body := map[string]any{"redeploy": a.boolean("redeploy")}
+			if node := a.str("node"); node != "" {
+				body["node"] = node
+			}
+			return request{method: "POST", path: path + "/backups/" + a.id("backup_id") + "/restore", body: body}
 		},
 	},
 	{

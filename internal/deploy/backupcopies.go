@@ -17,7 +17,6 @@ import (
 	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/storage"
-	"github.com/Zeptile/docktrine/internal/storage/destinations"
 	"github.com/Zeptile/docktrine/internal/storage/sending"
 	"github.com/Zeptile/docktrine/internal/storage/storagekeys"
 	"github.com/docker/docker/api/types/container"
@@ -70,17 +69,22 @@ func (d *Deployer) openVault(id int64) (*vault, error) {
 	if v.keys, err = storagekeys.LoadForWriting(d.db, d.box); err != nil {
 		return nil, err
 	}
-	if v.store, err = destinations.Open(d.box, dest); err != nil {
+	if v.store, err = d.openStore(dest); err != nil {
 		return nil, err
 	}
-	var place storage.S3Place
-	if err := json.Unmarshal(dest.Settings, &place); err != nil {
-		return nil, err
+	if dest.Kind == database.DestinationS3 {
+		var place storage.S3Place
+		if err := json.Unmarshal(dest.Settings, &place); err != nil {
+			return nil, err
+		}
+		v.address, v.ca = place.Endpoint, place.CACert
 	}
-	v.address, v.ca = place.Endpoint, place.CACert
 	v.sealed, err = storage.NewEncrypted(v.store, v.install, v.keys)
 	return v, err
 }
+
+// Beside it nothing is there when a node's disk isn't mounted (nodedisk.go)
+const aboutName = "about.json"
 
 // about says whose the objects are and in which format.
 type about struct {
@@ -91,7 +95,7 @@ type about struct {
 // prepare makes sure that the destination answers and that this version may
 // write to it.
 func (v *vault) prepare(ctx context.Context) error {
-	name := v.install + "/about.json"
+	name := v.install + "/" + aboutName
 	body, _, err := v.store.Get(ctx, name, 0, storage.End)
 	if errors.Is(err, storage.ErrNotFound) {
 		text, err := json.Marshal(about{Version: 1, Install: v.install})
@@ -297,32 +301,48 @@ func (d *Deployer) sendFromNode(ctx context.Context, cli *client.Client, store s
 	return stored, err
 }
 
-// withSender starts the helper and hands over its connection. The helper goes
-// when Docktrine does.
+// attached is the connection to a helper of the agent's image.
+type attached = sending.Conn
+
+// withSender starts the helper that sends and hands over its connection. The
+// helper goes when Docktrine does.
 func (d *Deployer) withSender(ctx context.Context, cli *client.Client, binds []string, use func(sending.Conn) error) error {
+	conn, end, err := d.startHelper(ctx, cli, "send", &container.HostConfig{Binds: binds}, readsFiles)
+	if err != nil {
+		return err
+	}
+	defer end()
+	defer conn.Close()
+	return use(conn)
+}
+
+// startHelper starts the agent's image in one of its modes, with what host
+// mounts. It ends when the connection does; end removes it in any case.
+func (d *Deployer) startHelper(ctx context.Context, cli *client.Client, mode string, host *container.HostConfig, capabilities []string) (_ attached, end func(), err error) {
+	host.AutoRemove = true
+	// What the image declares and this has no use for (ingresssocket.go)
+	host.Tmpfs = map[string]string{"/var/lib/docktrine-wg": "ro,size=4k"}
+	// Or a backup that goes through Docktrine is also in the node's logs
+	host.LogConfig = container.LogConfig{Type: "none"}
 	created, err := cli.ContainerCreate(ctx, &container.Config{
-		Image: d.cfg.AgentImage, Cmd: []string{"send"}, Labels: map[string]string{LabelRole: "helper"},
-		// The order comes this way: it has a key in it, which `docker
+		Image: d.cfg.AgentImage, Cmd: []string{mode}, Labels: map[string]string{LabelRole: "helper"},
+		// The order comes this way: it may have a key in it, which `docker
 		// inspect` shouldn't show
 		OpenStdin: true, StdinOnce: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
-	}, limits.Helper(&container.HostConfig{
-		Binds: binds, AutoRemove: true,
-		// What the image declares and this has no use for (ingresssocket.go)
-		Tmpfs: map[string]string{"/var/lib/docktrine-wg": "ro,size=4k"},
-		// Or a backup that goes through Docktrine is also in the node's logs
-		LogConfig: container.LogConfig{Type: "none"},
-	}, readsFiles...), nil, nil, "")
+	}, limits.Helper(host, capabilities...), nil, nil, "")
 	if err != nil {
-		return fmt.Errorf("creating the helper container: %w", err)
+		return attached{}, nil, fmt.Errorf("creating the helper container: %w", err)
 	}
-	defer removeContainer(cli, created.ID)
+	end = func() { removeContainer(cli, created.ID) }
 	conn, err := cli.ContainerAttach(ctx, created.ID, container.AttachOptions{Stream: true, Stdin: true, Stdout: true, Stderr: true})
 	if err != nil {
-		return fmt.Errorf("connecting to the helper container: %w", err)
+		end()
+		return attached{}, nil, fmt.Errorf("connecting to the helper container: %w", err)
 	}
-	defer conn.Close()
 	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		return fmt.Errorf("starting the helper container: %w", err)
+		conn.Close()
+		end()
+		return attached{}, nil, fmt.Errorf("starting the helper container: %w", err)
 	}
 	data, toData := io.Pipe()
 	talk, toTalk := io.Pipe()
@@ -331,11 +351,11 @@ func (d *Deployer) withSender(ctx context.Context, cli *client.Client, binds []s
 		toData.CloseWithError(err)
 		toTalk.CloseWithError(err)
 	}()
-	return use(sending.Conn{In: conn.Conn, Data: data, Talk: talk, Close: func() {
+	return attached{In: conn.Conn, Data: data, Talk: talk, Close: func() {
 		conn.Close()
 		data.CloseWithError(io.ErrClosedPipe)
 		talk.CloseWithError(io.ErrClosedPipe)
-	}})
+	}}, end, nil
 }
 
 // openAll opens the destinations of copies, before the app is stopped for
@@ -718,6 +738,16 @@ func (d *Deployer) startStopped(ctx context.Context) {
 }
 
 func (d *Deployer) startAgain(ctx context.Context, s database.StoppedByBackup) error {
+	// It runs on another node by now, and not twice
+	if e, err := d.db.GetEnvironment(s.App, s.Environment); err != nil {
+		return err
+	} else if e != nil {
+		if now, err := d.nodeOf(e); err != nil {
+			return err
+		} else if now != s.Server {
+			return d.db.SetBackupStopped(s.BackupID, nil)
+		}
+	}
 	server, err := d.db.ResolveServer(s.Server)
 	if err != nil {
 		return err
@@ -750,7 +780,7 @@ func (d *Deployer) sweepUploads(ctx context.Context) {
 		return
 	}
 	for _, dest := range all {
-		store, err := destinations.Open(d.box, dest)
+		store, err := d.openStore(dest)
 		if err != nil {
 			continue
 		}
@@ -774,7 +804,8 @@ type stage struct {
 
 // fetchCopy brings a copy's archives to the node, decrypted and each compared
 // with its checksum. Docktrine passes them on.
-func (d *Deployer) fetchCopy(ctx context.Context, cli *client.Client, c database.BackupCopy, items []database.BackupItem, log printer) (_ *stage, err error) {
+// unpacked is what the data takes beside them afterwards.
+func (d *Deployer) fetchCopy(ctx context.Context, cli *client.Client, c database.BackupCopy, items []database.BackupItem, unpacked int64, log printer) (_ *stage, err error) {
 	at := time.Now()
 	v, err := d.openVault(c.DestinationID)
 	if err != nil {
@@ -796,12 +827,8 @@ func (d *Deployer) fetchCopy(ctx context.Context, cli *client.Client, c database
 			s.close()
 		}
 	}()
-	out, err := runHelper(ctx, cli, nil, []string{s.volume + ":/stage"}, "df", "-Pk", "/stage")
-	if err != nil {
-		return nil, fmt.Errorf("measuring the node's free space: %w", err)
-	}
-	if free, ok := parseDfAvailable(out); ok && free < spaceNeeded(c.Size) {
-		return nil, fmt.Errorf("not enough space on the node: the backup takes %s while it's restored, and %s are free", formatBytes(spaceNeeded(c.Size)), formatBytes(free))
+	if err := s.fits(ctx, cli, c.Size+unpacked); err != nil {
+		return nil, err
 	}
 	for i, o := range l.Objects {
 		if err := copyObject(ctx, cli, id, v, o, items[i].File); err != nil {
@@ -810,6 +837,18 @@ func (d *Deployer) fetchCopy(ctx context.Context, cli *client.Client, c database
 	}
 	log.Printf("Fetched %s from %s in %s", formatBytes(c.Size), v.name, since(at))
 	return s, nil
+}
+
+// fits checks that the node has room for size bytes.
+func (s *stage) fits(ctx context.Context, cli *client.Client, size int64) error {
+	out, err := runHelper(ctx, cli, nil, []string{s.volume + ":/stage"}, "df", "-Pk", "/stage")
+	if err != nil {
+		return fmt.Errorf("measuring the node's free space: %w", err)
+	}
+	if free, ok := parseDfAvailable(out); ok && free < spaceNeeded(size) {
+		return fmt.Errorf("not enough space on the node: the backup takes %s while it's restored, and %s are free", formatBytes(spaceNeeded(size)), formatBytes(free))
+	}
+	return nil
 }
 
 func openStage(ctx context.Context, cli *client.Client) (*stage, string, error) {
@@ -913,17 +952,94 @@ func checkArchives(ctx context.Context, cli *client.Client, dir string, items []
 	return nil
 }
 
+// fetchFromNode brings the archives that a backup has on its own node to
+// another, which cli is. Docktrine passes them on.
+func (d *Deployer) fetchFromNode(ctx context.Context, cli *client.Client, b *database.Backup, unpacked int64, log printer) (_ *stage, err error) {
+	at := time.Now()
+	server, err := d.db.ResolveServer(b.Server)
+	if err != nil {
+		return nil, err
+	}
+	from, err := connect(server)
+	if err != nil {
+		return nil, err
+	}
+	defer from.Close()
+	if err := reachable(ctx, from); err != nil {
+		return nil, err
+	}
+	if err := checkArchives(ctx, from, b.Path, b.Items); err != nil {
+		return nil, err
+	}
+	// Never started: only to read through
+	created, err := from.ContainerCreate(ctx, &container.Config{Image: helperImage, Labels: map[string]string{LabelRole: "helper"}},
+		limits.Helper(&container.HostConfig{NetworkMode: "none", Binds: []string{b.Path + ":/backup:ro"}}), nil, nil, "")
+	if err != nil {
+		return nil, fmt.Errorf("creating the helper container: %w", err)
+	}
+	defer removeContainer(from, created.ID)
+	s, id, err := openStage(ctx, cli)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			s.close()
+		}
+	}()
+	var size int64
+	for _, item := range b.Items {
+		size += item.ArchiveSize
+	}
+	if err := s.fits(ctx, cli, size+unpacked); err != nil {
+		return nil, err
+	}
+	for _, item := range b.Items {
+		packed, _, err := from.CopyFromContainer(ctx, created.ID, "/backup/"+item.File)
+		if err == nil {
+			err = cli.CopyToContainer(ctx, id, "/stage", packed, container.CopyToContainerOptions{})
+			packed.Close()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("fetching %s: %w", describeItem(item), err)
+		}
+	}
+	log.Printf("Fetched %s from %s in %s", formatBytes(size), server.Name, since(at))
+	return s, nil
+}
+
 // fetchBackup finds a place from which a backup can be restored, and gives
-// the directory or volume on the node that has its archives, all checked. The
-// app's own node comes first. Nothing was touched until then.
-func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, b *database.Backup, log printer) (dir string, done func(), err error) {
+// the directory or volume on server that has its archives, all checked. The
+// app's own node comes first when that is server, and last when it isn't: it's
+// probably gone. Nothing was touched until then.
+func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, server *database.Server, b *database.Backup, log printer) (dir string, done func(), err error) {
 	failed := []error{}
-	if b.Status == database.BackupSucceeded {
+	own, here := b.Status == database.BackupSucceeded, b.Server == server.Name
+	if own && here {
 		if err := checkArchives(ctx, cli, b.Path, b.Items); err == nil {
 			return b.Path, func() {}, nil
 		} else {
 			failed = append(failed, fmt.Errorf("on %s: %w", b.Server, err))
 		}
+	}
+	// There it replaces what is as large, and elsewhere mostly nothing
+	var unpacked int64
+	if !here {
+		for _, item := range b.Items {
+			unpacked += item.Size
+		}
+	}
+	// The stage is good once all of it was read
+	check := func(s *stage, err error) (string, error) {
+		if err != nil {
+			return "", err
+		}
+		if err := checkArchives(ctx, cli, s.volume, b.Items); err != nil {
+			s.close()
+			return "", err
+		}
+		done = s.close
+		return s.volume, nil
 	}
 	copies, err := d.db.CopiesOfBackup(b.ID)
 	if err != nil {
@@ -933,15 +1049,19 @@ func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, b *datab
 		if c.Status != database.CopySucceeded || ctx.Err() != nil {
 			continue
 		}
-		s, err := d.fetchCopy(ctx, cli, c, b.Items, log)
+		dir, err := check(d.fetchCopy(ctx, cli, c, b.Items, unpacked, log))
 		if err == nil {
-			if err = checkArchives(ctx, cli, s.volume, b.Items); err == nil {
-				return s.volume, s.close, nil
-			}
-			s.close()
+			return dir, done, nil
 		}
 		log.Printf("Can't use the copy in %s: %v", c.Destination, err)
 		failed = append(failed, fmt.Errorf("in %s: %w", c.Destination, err))
+	}
+	if own && !here && ctx.Err() == nil {
+		dir, err := check(d.fetchFromNode(ctx, cli, b, unpacked, log))
+		if err == nil {
+			return dir, done, nil
+		}
+		failed = append(failed, fmt.Errorf("on %s: %w", b.Server, err))
 	}
 	if len(failed) == 0 {
 		failed = append(failed, errors.New("it's in no place any more"))

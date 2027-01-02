@@ -3,6 +3,8 @@ package sending
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,9 +40,11 @@ var passing = make(chan struct{}, 1)
 // of it arrived. After an error there is no object, unless the
 // connection broke at the very end: delete it.
 func Receive(ctx context.Context, h Conn, store storage.Store, name string, o Order) (_ storage.Stored, err error) {
+	if to, ok := store.(storage.Streamer); ok {
+		return receiveStream(ctx, h, to, name, o)
+	}
 	up, ok := store.(storage.Uploader)
 	if !ok {
-		// Its size would have to be known before
 		return storage.Stored{}, errors.New("this kind of destination can't take a backup from a node yet")
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
@@ -87,6 +91,74 @@ func Receive(ctx context.Context, h Conn, store storage.Store, name string, o Or
 		return storage.Stored{}, fmt.Errorf("the destination has %d bytes of %s, not %d", is.Size, name, stored.Size)
 	}
 	return stored, nil
+}
+
+// receiveStream passes the parts on as one piece, to a store that needs neither
+// its size nor parts. Little of it is in memory. The store gets the end only
+// once all of it arrived with the checksum that the helper gave.
+func receiveStream(ctx context.Context, h Conn, store storage.Streamer, name string, o Order) (_ storage.Stored, err error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(ctx, h.Close)()
+	r := &receiver{Conn: h, said: make(chan question, 4), over: make(chan error, 1)}
+	go r.listen(ctx, cancel)
+	if err := writeLine(h.In, o); err != nil {
+		return storage.Stored{}, r.why(err)
+	}
+
+	from, to := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := store.PutStream(ctx, name, from)
+		if err != nil {
+			// Also while the next part is waited for
+			cancel(err)
+		}
+		from.CloseWithError(err)
+		done <- err
+	}()
+	stored, err := r.stream(ctx, o.PartSize, to)
+	if cause := context.Cause(ctx); err != nil && cause != nil {
+		err = cause
+	}
+	to.CloseWithError(err)
+	if put := <-done; err == nil {
+		err = put
+	}
+	stored.Name = name
+	return stored, err
+}
+
+func (r *receiver) stream(ctx context.Context, size int64, to io.Writer) (storage.Stored, error) {
+	sum := sha256.New()
+	to = io.MultiWriter(to, sum)
+	var total, last int64
+	for number := 1; ; number++ {
+		q, err := r.next(ctx)
+		if err != nil {
+			return storage.Stored{}, err
+		}
+		if q.Done != nil {
+			_, err := storage.DataSize(total)
+			if err != nil || q.Done.Size != total || q.Done.SHA256 != hex.EncodeToString(sum.Sum(nil)) {
+				return storage.Stored{}, fmt.Errorf("the helper on the node says it sent %d bytes, and %d arrived, or others", q.Done.Size, total)
+			}
+			return *q.Done, nil
+		}
+		if q.Part != number || q.Size < 1 || q.Size > size || number > 1 && last != size {
+			return storage.Stored{}, fmt.Errorf("the helper on the node sends part %d of %d bytes, which can't be", q.Part, q.Size)
+		}
+		if err := r.answer(answer{Here: true}); err != nil {
+			return storage.Stored{}, err
+		}
+		if _, err := io.CopyN(to, r.Data, q.Size); err != nil {
+			return storage.Stored{}, r.why(err)
+		}
+		if err := r.answer(answer{Next: true}); err != nil {
+			return storage.Stored{}, err
+		}
+		total, last = total+q.Size, q.Size
+	}
 }
 
 // Reach asks a helper whether it can connect to address, to know before an

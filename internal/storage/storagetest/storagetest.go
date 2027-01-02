@@ -43,6 +43,7 @@ func Run(t *testing.T, open func(t *testing.T) storage.Store) {
 		{"sweeping", sweeping},
 		{"links", links},
 		{"an upload in parts", inParts},
+		{"of any size", streamed},
 	} {
 		t.Run(test.name, func(t *testing.T) { test.run(t, open(t)) })
 	}

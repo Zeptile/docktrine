@@ -255,7 +255,7 @@ func (b *copyBed) restore(got *database.Backup) error {
 	b.Helper()
 	got, err := b.d.db.GetBackup(got.ID)
 	b.must(err)
-	_, err = b.d.Restore(got, false, "test", true, nil)
+	_, err = b.d.Restore(got, RestoreOptions{CreatedBy: "test", HostAccess: true})
 	return err
 }
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/storage"
@@ -208,4 +209,26 @@ func inParts(t *testing.T, s storage.Store) {
 			t.Errorf("there is a part %d", n)
 		}
 	}
+}
+
+// streamed is for stores that don't need to know the size.
+func streamed(t *testing.T, s storage.Store) {
+	to, ok := s.(storage.Streamer)
+	if !ok {
+		t.Skip("it needs the size, or parts")
+	}
+	for i, size := range []int{0, 1, 65536, 9<<20 + 1} {
+		name := fmt.Sprintf("a/%d", i)
+		want := data(uint64(i), size)
+		if err := to.PutStream(t.Context(), name, plain(want)); err != nil {
+			t.Fatalf("%d bytes: %v", size, err)
+		}
+		wantData(t, s, name, want)
+	}
+	broke := errors.New("broke off")
+	if err := to.PutStream(t.Context(), "b/1", io.MultiReader(plain(data(1, 3<<20)), iotest.ErrReader(broke))); !errors.Is(err, broke) {
+		t.Errorf("a source that breaks off: %v", err)
+	}
+	wantNames(t, s, "b/")
+	wantErr(t, "a bad name", to.PutStream(t.Context(), "../x", plain(nil)), storage.ErrName)
 }
