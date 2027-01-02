@@ -100,3 +100,28 @@ After a round with a loss it starts over with an empty cluster, so that the
 next one doesn't find the damage. A disk image here never shrinks: with
 several beds, take them down now and then. `busy` and `stock` stop when less
 than 10 GB is free here.
+
+## Litestream
+
+[`litestream.sh`](litestream.sh) runs it on node 4, beside a small program
+that writes to SQLite ([`rows`](rows/main.go)), with one copy in the engine on
+nodes 1 to 3 and one in a stand-in for outside S3, which is a container on the
+bed's network. `rows` is built here with cgo, as a static program, so this
+machine needs a C compiler and a static libc.
+
+```sh
+export PREFIX=storage-4
+scripts/storage-bed/bed.sh up vms 4
+scripts/storage-bed/bed.sh load dxflrs/garage:v2.6.0 litestream/litestream:0.5.22
+scripts/storage-bed/engines.sh up garage safe 1 2 3
+scripts/storage-bed/litestream.sh up
+scripts/storage-bed/litestream.sh rounds 10 node       # the writing node's power is cut
+scripts/storage-bed/litestream.sh gone pause 200       # the copies hang for so long
+RESTART=yes scripts/storage-bed/litestream.sh gone pause 200
+scripts/storage-bed/litestream.sh vanish 90            # one node of the engine is gone
+scripts/storage-bed/litestream.sh big 500
+```
+
+`rows` confirms a row only once SQLite has, and numbers have no gaps. So a
+check can tell a database that is old, which is what was lost, from one that
+is damaged.

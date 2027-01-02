@@ -270,7 +270,8 @@ apart() { # apart DELAY[,RATE[,LOSS]] SITE SITE...: each site is nodes, like 3,4
 
 down() {
 	local ids
-	ids="$(docker ps -aq --filter "label=$label=$p")"
+	# With what stands beside the nodes, like litestream.sh's outside S3
+	ids="$(docker ps -aq --filter "label=$label=$p"; docker ps -aq --filter "label=$label.beside=$p")"
 	[ -z "$ids" ] || docker rm -fv $ids >/dev/null
 	ids="$(docker volume ls -q --filter "label=$label=$p")"
 	[ -z "$ids" ] || docker volume rm $ids >/dev/null
