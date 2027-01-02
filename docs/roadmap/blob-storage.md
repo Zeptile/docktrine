@@ -10,9 +10,10 @@ images, and that apps use for buckets and SQLite. It is for anyone who runs
 apps on their own servers, from one machine to many, and grows by adding
 nodes.
 
-This is the design to start from. Claims about other programs are marked as
-such until the trial has checked them. Step 6 adds the findings, and step 7
-settles the [open questions](#open-questions).
+This is the design to start from. What it says about other programs was checked
+in the [trial](blob-storage-trial.md). The engine is
+[recommended, not chosen](#findings-and-recommendation): that is the user's
+decision. Step 7 then settles the [open questions](#open-questions).
 
 ## Why
 
@@ -196,7 +197,81 @@ trial.
 
 The [trial](blob-storage-trial.md) found that snapshots alone don't prevent
 that, and that `metadata_fsync` and `data_fsync` do. SeaweedFS with its own
-default settings loses more, so this rule doesn't settle the choice.
+default settings loses objects even when one node is cut, so this rule doesn't
+settle the choice.
+
+### Findings and recommendation
+
+**Recommended: Garage. Not chosen yet.** The trial ran on small virtual machines
+on one computer, so its speeds compare the two engines and don't predict real
+servers.
+
+**What doesn't decide it.** With their safe settings, neither engine lost a
+confirmed object in [67 rounds of power cuts](blob-storage-trial.md#power-cuts),
+nor while nodes joined, left or were upgraded. Litestream, pgBackRest and image
+layers work on both.
+
+**What does:**
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| Memory on each node | 140 MB at most | killed at 690 to 800 MB on 1 GB nodes, all three at once; 2 GB is an estimate |
+| One of three nodes vanishes | writes wait up to 80 s, then go on through the other two; the missing copy is made by itself later | writes stop, or go on with two copies until a repair is run; three copies need a fourth node |
+| Going back a version | a node at a time, where its release notes allow it | not a node at a time to before 4.60: 150 objects were hidden until it was on 4.60 again |
+| Age of what its safety rests on | two documented settings | partly a feature that was a day old when tried |
+| Small objects, safe | **63 a second**: about 60 busy SQLite databases | 480 a second |
+| Large files | slower: a 1 GB database restored in 22 s, 2 GB image layer read in 11 s | 4 s and 2 s |
+| A node joins or leaves | 11 to 21 minutes, and it doesn't say when it is done | 1 to 3 minutes |
+| Versioning, object lock, conditional writes | none, and it **says yes to the last two** without doing them | has them |
+| Changing the number of copies | not officially supported | while running |
+| Licence | AGPL-3.0, so it [stays apart](#the-engines-licence) | Apache-2.0 |
+
+**Why Garage.** Docktrine is for people with a few small servers. There, an
+engine that runs in 140 MB, keeps taking writes when one of three nodes is gone
+and then catches up by itself matters more than speed. On 1 GB nodes, SeaweedFS
+lost all three to memory at the same moment, which is the failure a cluster is
+there to prevent. Garage's weak sides are slowness and missing features, which
+Docktrine can show or refuse.
+
+**What speaks against it:**
+
+- It sets aside the rule above, which read to the letter picks SeaweedFS: Garage
+  did lose data with snapshots alone. The reason is that the two settings
+  prevent it, and Docktrine always sets them.
+- Apps never get versioning, object lock or conditional writes from the cluster.
+  Outside S3 is the answer for an app that needs them.
+- About 60 databases written to at the same moment is a real limit. Sending every
+  10 seconds in place of every second should raise it about tenfold, and puts 10
+  seconds of writes at risk.
+- Docktrine has to do [a fair amount itself](blob-storage-trial.md#what-docktrine-must-do-with-garage):
+  sync snapshots, restore them in another way than documented, count copies,
+  refuse what Garage ignores, and put TLS in front of it.
+
+**SeaweedFS is the better choice if** the storage nodes have 2 GB of memory or
+more to spare and there are four of them, and at least one of these matters:
+versioning, object lock or conditional writes for apps, many more busy
+databases, or the speed of large files. Before building on it, its memory use on
+larger nodes should be tried, as that wasn't.
+
+**What the choice changes:**
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| Smallest cluster (step 32) | three nodes | four nodes to keep writing with three copies; 2 GB each, to be tried |
+| Metadata (step 34) | snapshots on each node | every node has the index, and a copy of it goes outside the cluster |
+| Add and drain (step 35) | Docktrine counts copies to know when it is done | maintenance mode first; moving a master stops all nodes |
+| Node back after being away (step 36) | mostly repairs itself; now and then it needed `repair tables` | Docktrine runs `volume.fix.replication` |
+| Upgrades (step 38) | major versions all at once, with a snapshot from before | no way back a node at a time to before 4.60 |
+| Buckets (steps 44 to 48) | missing features are refused and named | they can be offered |
+
+The same on both: a copy outside the cluster, direct links between storage nodes,
+a speed limit through the gateway, and Litestream in its own container. Steps 9
+to 30 don't use the engine. Changing it later means a second cluster and moving
+everything over (step 43).
+
+**Not tried:** SeaweedFS with more than 1 GB of memory, real servers and disks,
+disks that lose their own cache, millions of objects (Garage's own list of known
+issues says it gets slow at 10 million), and weeks of use.
 
 ### The engine's licence
 
