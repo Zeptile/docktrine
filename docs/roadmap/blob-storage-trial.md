@@ -1,7 +1,8 @@
 # The storage trial: what was measured
 
-Findings for the [storage layer](blob-storage.md), step by step. The
-recommendation, and the user's choice, come after step 6.
+Findings for the [storage layer](blob-storage.md), step by step. What
+follows from them is in the design, under
+[findings and recommendation](blob-storage.md#findings-and-recommendation).
 
 ## Failures (step 2)
 
