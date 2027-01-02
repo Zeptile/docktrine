@@ -12,8 +12,7 @@ nodes.
 
 This is the design to start from. What it says about other programs was checked
 in the [trial](blob-storage-trial.md). The engine is
-[recommended, not chosen](#findings-and-recommendation): that is the user's
-decision. Step 7 then settles the [open questions](#open-questions).
+Garage, [chosen after the trial](#findings-and-recommendation). Step 7 settles the [open questions](#open-questions).
 
 ## Why
 
@@ -192,8 +191,8 @@ stopped to move a master. With the settings that survive power cuts, going back
 to before 4.60 a node at a time hides objects.
 
 **SeaweedFS is chosen if Garage loses data in the power cut test** with three
-copies and automatic metadata snapshots. The user makes the choice after the
-trial.
+copies and automatic metadata snapshots. That was the rule before the trial,
+with the choice left to the user.
 
 The [trial](blob-storage-trial.md) found that snapshots alone don't prevent
 that, and that `metadata_fsync` and `data_fsync` do. SeaweedFS with its own
@@ -202,7 +201,7 @@ settle the choice.
 
 ### Findings and recommendation
 
-**Recommended: Garage. Not chosen yet.** The trial ran on small virtual machines
+**Chosen: Garage,** on 2027-01-02, as recommended after the trial. The trial ran on small virtual machines
 on one computer, so its speeds compare the two engines and don't predict real
 servers.
 

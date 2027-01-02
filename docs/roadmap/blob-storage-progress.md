@@ -27,8 +27,12 @@ Everything here ships in one release.
 
 Change one only with the reason in the notes.
 
-- **Engine:** not chosen. Garage is the favourite, SeaweedFS the other
-  candidate. The user chooses after step 6, and the choice is written here.
+- **Engine: Garage,** chosen by the user on 2027-01-02 after the trial, as
+  [recommended](blob-storage.md#findings-and-recommendation). It runs in
+  140 MB, keeps taking writes when one of three nodes is gone, and lost nothing
+  in the power cuts with `metadata_fsync` and `data_fsync`, which Docktrine
+  always sets. This sets aside the design's rule that picked SeaweedFS if
+  Garage lost data with snapshots alone.
 - **Docktrine never depends on the store** to start or to be repaired. Its
   live database, `secret.key`, `.env`, SSH keys, the WireGuard gateway key and
   the engine's image never exist only in the store.
@@ -136,13 +140,11 @@ Change one only with the reason in the notes.
     - Step 40: write a layer once under its final name; a copy inside the store costs up to as long again. Remove unfinished uploads ourselves. Step 42: short-lived links work on both; late, Garage answers 400, not 403.
     - Not tried: SeaweedFS with more memory, a slow CPU on the gateway, Docktrine's own agent for these links, the gateway gone with direct links on SeaweedFS.
     - Traps: a disk of this machine that gets full freezes every node without a word. An image layer sent twice is stored once, so a test must send a new one. After a power cut `wg0` is gone. Check SeaweedFS with `CHECK="-parallel 8 -timeout 60s"`, or the check itself kills it.
-- [ ] **6. Findings, and the user's choice.** Write the findings and a recommendation in the design, and open the pull request with this box unticked: the run stops there. Only once the user's choice is under Decisions does a later session tick it. Never choose for them.
+- [x] **6. Findings, and the user's choice.** Write the findings and a recommendation in the design, and open the pull request with this box unticked: the run stops there. Only once the user's choice is under Decisions does a later session tick it. Never choose for them.
   - **Notes (step 6):**
-    - **Waiting for the user.** The findings are in the design, under [findings and recommendation](blob-storage.md#findings-and-recommendation). It recommends Garage; nobody has chosen. This box stays unticked until the user's choice is under Decisions.
-    - Recommending Garage sets aside the design's own rule (SeaweedFS if Garage loses data with snapshots alone). The user should know that when choosing.
-    - Once chosen, in one small change: write the engine, the date and the reason under Decisions, tick this box, and say "chosen" in place of "recommended" in the design's introduction and that section. Keep the comparison, as the reason.
-    - If it is SeaweedFS: first try its memory on nodes of 2 GB and more, and four nodes with one away. Then step 32 (three nodes), 34, 35, 38 and 48 need new words, and "Three or more" in the design's sizes.
-    - If it is Garage: step 7 starts from the two "What Docktrine must do" lists for it, in steps 2 and 3 of the trial.
+    - **The user chose Garage** on 2027-01-02; it is under Decisions. The findings are in the design, under [findings and recommendation](blob-storage.md#findings-and-recommendation).
+    - Recommending Garage sets aside the design's own rule (SeaweedFS if Garage loses data with snapshots alone).
+    - Step 7 starts from the two "What Docktrine must do" lists for it, in steps 2 and 3 of the trial.
     - Nothing new was measured in this step.
 
 ## Design
