@@ -185,7 +185,19 @@ Change one only with the reason in the notes.
     - `List` on a disk reads a whole directory for each page of 1,000. Fine for the layout as designed; don't put hundreds of thousands of files in one directory.
     - Tried on three machines: 12 power cuts and 5 kills during writes lost none of the confirmed objects, while files written without syncing lost some in every cut that had them. `objects put -disk` on the test bed does it again.
     - Trap: `go test ./internal/exclusions` fails where the generated `docs/swagger.yaml` is. It isn't in the repository, so CI passes.
-- [ ] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins. <!-- step: parallel -->
+- [x] **10. Outside S3.** The second backend, with its credentials encrypted, a check when it's added of what the provider supports, and the shared suite against stand-ins. <!-- step: parallel -->
+  - **Notes (step 10):**
+    - `storage.NewS3(place, keys, provides)` is the backend (`s3.go`, `s3_client.go`, `s3_sign.go`), a client of our own on the standard library. `S3.Try` finds out what a bucket can do (`s3_try.go`). `internal/storage/destinations` has `AddS3` (checks, tries, encrypts the keys, saves), `Check` and `Open`; the table is `storage_destinations`. Nothing calls them yet.
+    - `Linker` and `Uploader` (`extras.go`) are optional, like `NewPutter`, and in the suite. Step 12: `NewUpload`, a `LinkPart` for each part, then `Parts` to compare with what the helper says it sent, then `Finish`. `Encrypted` passes neither on, so use the store below it with sealed data. All parts but the last need the same size.
+    - Step 14: still to do are changing a destination's keys, removing one, and states while adding (`AddS3` takes 2 to 10 s, about 15 s more on a bucket with locks, up to 3 minutes). `InvalidError` is what someone typed; other errors are the provider's, in words for people. Step 13: `Open` only knows `s3`; `server_id` becomes NULL when the node is deleted.
+    - **Names have at most 400 characters now** (were 1,024): Garage with LMDB takes 479 and answers 503 to more. Steps 44 to 47: an app's own file names can hit that in a bucket of the cluster, so say so in the docs.
+    - A destination has to be HTTPS; `NewS3` itself also takes HTTP, for the cluster. Link-local and metadata addresses are refused.
+    - What `Try` didn't see is refused by the client (`PutNew`, `Link`), even where the server says yes. Garage: no `PutNew`, versions or locks, as the trial said.
+    - Trap: Versity Gateway, killed while it puts an upload together, answers 200 to the second try and has no object. `finish` now looks for the object after a second try. The gate (16) and anything else that retries S3 by itself needs the same.
+    - Trap: SeaweedFS makes a bucket that isn't there when a key with all rights writes to it, so a typo in the bucket's name isn't noticed there.
+    - On a bucket that keeps versions, `Delete` only hides objects and the space stays used. Nobody is told yet: step 14 could, from `provides.versions`.
+    - Tests: `storagetest.NewS3`/`NewSecureS3` is an S3 server in memory that can fail and lie, for later steps too. `scripts/storage-bed/s3.sh` runs the suite on three real servers in a minute; `objects put -outside` on the test bed uses this client. Amazon and other real providers weren't tried.
+    - Fixed in step 9's disk store: `Put` failed when its directory was deleted at that moment, again and again.
 - [x] **11. Encryption and integrity.** Data is encrypted before it leaves a node, in pieces so ranges still work. Checksums when writing and reading; a changed, shortened or swapped object is refused. <!-- step: parallel -->
   - **Notes (step 11):**
     - `storage.NewEncrypted(store, installUID, keys)` is a `Store` around any other (`internal/storage/encrypted.go`, format in `format.go`). Names stay the full ones, and must start with the install's ID. `about.json` and images in the cluster go to the store below it. It passes the shared suite and the design's vector.
