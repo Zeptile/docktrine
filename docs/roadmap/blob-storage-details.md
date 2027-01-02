@@ -169,7 +169,7 @@ meaning, so an older release can still read them.
 | `storage_kept` | What a move or a restore left behind: `app`, `environment`, `server`, `volume`, `why` (moved, lost, restored), `state` (pending: not seen stopped, stopped, kept), `stream_uid`, `cut_txid`, `keep_until` |
 | `storage_operations` | As `managed_database_operations`: `kind`, `subject`, `phase`, `params`, `status` (running, undoing, succeeded, failed), `message`, `log`, who, times. Unique: one running or undoing for each `subject` |
 | `storage_tests` | Test restores: `stream_uid`, `started_at`, `finished_at`, `status`, `restored_to`, `bytes`, `message` |
-| `storage_cluster` | One row: `state`, `image` (with digest), `version`, `region`, `rpc_secret`, `admin_token` (both encrypted), `layout_version`, `previous_image` |
+| `storage_cluster` | One row: `state`, `image` (with digest), `version`, `region`, `rpc_secret`, `admin_token` (both encrypted), `layout_version`, `previous_image`, and for the outside copy `outside_id`, `outside_keep_days` and `outside_held` (JSON: buckets that lost many files at once, until a person says it was meant) |
 | `storage_cluster_nodes` | `server_id`, `node_id`, `site`, `data_path`, `meta_path`, `limit_bytes`, `role` (storage, passing: holds nothing), `state` ([the cluster](#the-cluster)), `used_bytes`, `seen_at`, `message`, `node_key` (encrypted) |
 | `storage_cluster_snapshots` | `server_id`, `taken_at`, `bytes`, `status`, `checked_at`, `message` |
 | `storage_buckets` | `uid`, `name`, `destination_id`, `engine_id`, `quota_bytes`, `quota_objects`, `expire_days`, `public_route_id`, who and when |

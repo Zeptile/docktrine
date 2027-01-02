@@ -100,7 +100,8 @@ in `web/src/lib/security.ts`.
 [`web/prototypes/container-security`](../web/prototypes/container-security/README.md)
 runs the web UI on a made-up install with a node and an app in every
 situation and firewall suggestions of every kind, and checks each screen in a
-browser.
+browser. [`web/prototypes/storage`](../web/prototypes/storage/README.md) is a
+clickable proposal for the storage pages, which aren't built yet.
 
 ## Vulnerability scans
 

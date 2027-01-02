@@ -11,7 +11,8 @@ apps on their own servers, from one machine to many, and grows by adding
 nodes.
 
 This is the design: what and why. Names, formats, tables and every step that
-can be interrupted are in [the storage layer in detail](blob-storage-details.md).
+can be interrupted are in [the storage layer in detail](blob-storage-details.md),
+and every screen in [the storage screens](blob-storage-screens.md).
 What it says about other programs was checked
 in the [trial](blob-storage-trial.md). The engine is
 Garage, [chosen after the trial](#findings-and-recommendation).

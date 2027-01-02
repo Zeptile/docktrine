@@ -44,6 +44,7 @@ cmd/cli/cli
 # Web UI
 web/node_modules/
 web/dist/
+web/prototypes/*/dist/
 
 # Release builds
 /dist/

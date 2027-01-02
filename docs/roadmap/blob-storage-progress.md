@@ -6,7 +6,8 @@ One storage layer that Docktrine uses for its own database, backups and
 images, and that apps use for buckets and SQLite. It works on one machine with
 outside S3, and grows by adding nodes. The design is in
 [blob-storage.md](blob-storage.md), its names, formats and phases in
-[blob-storage-details.md](blob-storage-details.md). One pull request per step, in order,
+[blob-storage-details.md](blob-storage-details.md), its screens in
+[blob-storage-screens.md](blob-storage-screens.md). One pull request per step, in order,
 except that neighbouring steps tagged `parallel` can run at the same time.
 Everything here ships in one release.
 
@@ -161,7 +162,16 @@ Change one only with the reason in the notes.
     - Step 19: the new gateway key needs a second port, as nodes that were away still dial the old one. People's devices need a new config.
     - Step 42: images in the cluster aren't encrypted, or nodes couldn't fetch them straight from it. The storage page must say so.
     - Not tried: two WireGuard entrances at once (step 19), links for parts of an upload (step 12), importing Garage keys (step 37).
-- [ ] **8. Every storage screen, as a whole.** A clickable prototype with made-up data: overview, destinations, backups, Docktrine's own copy, SQLite, cluster, buckets, files. Shared components listed, in light, dark and phone width. The user looks at it before step 14.
+- [x] **8. Every storage screen, as a whole.** A clickable prototype with made-up data: overview, destinations, backups, Docktrine's own copy, SQLite, cluster, buckets, files. Shared components listed, in light, dark and phone width. The user looks at it before step 14.
+  - **Notes (step 8):**
+    - **The user hasn't looked at it yet.** Before step 14 they should, and answer the three questions at the end of [the storage screens](blob-storage-screens.md#to-look-at-before-step-14). Step 14 asks, and doesn't choose for them.
+    - The prototype is `web/prototypes/storage`: `npx vite build --config prototypes/storage/vite.config.ts` in `web` makes one file to open. The bar at its bottom picks the install.
+    - Addresses, words, new shared parts and which step builds what are in blob-storage-screens.md. Parts move to `web/src/lib/components/ui` with the first step that needs them, and are added to `docs/ui.md` then.
+    - An app's backups and SQLite are tabs of the app's page, not of Storage, whose lists lead there.
+    - Trap: what stands in the corner of a table's card has to be short. A node's name there leaves no room for the row's name on a phone; check width alone and it passes; `check.mjs` now looks for it, in the install "Very long names".
+    - Don't write that everything is encrypted: app buckets aren't, and images only in outside S3.
+    - Added to the design: the outside copy's settings in `storage_cluster`.
+    - The prototype has no permissions of its own, only someone who can look. Each step names them for its routes.
 
 ## Storage interface
 
