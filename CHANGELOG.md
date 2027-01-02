@@ -4,6 +4,26 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.5.6: Memory and CPU limits (2027-01-02)
+
+### New
+
+- **Memory and CPU limits:** `resources` in `docktrine.yaml`, or **Memory and CPU** when you launch or configure an app, caps what it may use, by service for compose apps. [Memory and CPU](https://github.com/Zeptile/docktrine/blob/main/docs/manifest.md#memory-and-cpu) is the guide.
+- **What each container uses:** the environment's page shows its memory and CPU, next to its limits.
+- **Databases in Links:** the Network page's **Links** tab also shows the managed databases you can see, and which apps open them.
+
+### Changed
+
+- A deploy that fails because an image app ran out of memory while starting says so, with its limit.
+- Containers imported from Portainer as image apps keep their memory and CPU limits.
+- In the **Links** tab, no background lines run through the apps any more.
+- Docktrine's license is now Apache-2.0. It stays free and open source, and v0.5.5 and earlier stay available under MIT.
+
+### Upgrade notes
+
+- Nothing that runs changes: apps have no limit until you set one, and compose files keep their own.
+- `resources` needs the new CLI too: run `docktrine update`.
+
 ## v0.5.5: A warning before updates (2026-12-31)
 
 ### New
