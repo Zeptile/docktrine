@@ -298,23 +298,57 @@ func (db *DB) SetDefaultBackupPlaces(places []BackupPlace) error {
 // SetBackupPlaces sets where one environment's backups go. None: where
 // everyone's do.
 func (db *DB) SetBackupPlaces(environmentID int64, places []BackupPlace) error {
+	return db.ChangeBackupPlan(environmentID, BackupPlanChange{Places: &places})
+}
+
+// BackupPlanChange is what to change; nil leaves it as it is.
+type BackupPlanChange struct {
+	// None: where everyone's go
+	Places *[]BackupPlace
+	// 15:04 in UTC; empty for not every day
+	DailyAt *string
+}
+
+// ChangeBackupPlan changes where and when an environment is backed up.
+func (db *DB) ChangeBackupPlan(environmentID int64, change BackupPlanChange) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := checkPlaces(tx, places); err != nil {
-		return err
-	}
-	var value any
-	if len(places) > 0 {
-		data, err := json.Marshal(places)
-		if err != nil {
+	if change.Places != nil {
+		if _, err := checkPlaces(tx, *change.Places); err != nil {
 			return err
 		}
-		value = string(data)
+		var value any
+		if len(*change.Places) > 0 {
+			data, err := json.Marshal(*change.Places)
+			if err != nil {
+				return err
+			}
+			value = string(data)
+		}
+		if err := changeOne(tx, `UPDATE environments SET backup_places = ? WHERE id = ?`, value, environmentID); err != nil {
+			return err
+		}
 	}
-	res, err := tx.Exec(`UPDATE environments SET backup_places = ? WHERE id = ?`, value, environmentID)
+	if change.DailyAt != nil {
+		if at := *change.DailyAt; at != "" {
+			if t, err := time.Parse("15:04", at); err != nil || t.Format("15:04") != at {
+				return fmt.Errorf("%q isn't a time of day like 03:00", at)
+			}
+		}
+		// The same time again doesn't make a late one on time
+		if err := changeOne(tx, `UPDATE environments SET backup_daily_since = CASE WHEN backup_daily_at = ?1 THEN backup_daily_since ELSE ?2 END,
+			backup_daily_at = ?1 WHERE id = ?3`, *change.DailyAt, time.Now().UTC(), environmentID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func changeOne(tx *sql.Tx, query string, args ...any) error {
+	res, err := tx.Exec(query, args...)
 	if err != nil {
 		return err
 	}
@@ -323,8 +357,92 @@ func (db *DB) SetBackupPlaces(environmentID int64, places []BackupPlace) error {
 	} else if n == 0 {
 		return sql.ErrNoRows
 	}
-	return tx.Commit()
+	return nil
 }
+
+// BackupPlan is what an environment says about its backups itself.
+type BackupPlan struct {
+	EnvironmentID    int64
+	App, Environment string
+	// It has places of its own, and doesn't follow everyone's
+	OwnPlaces bool
+	// 15:04 in UTC, and since when; empty for not every day
+	DailyAt string
+	Since   time.Time
+}
+
+// BackupPlans returns those of all environments.
+func (db *DB) BackupPlans() ([]BackupPlan, error) {
+	rows, err := db.Query(`SELECT e.id, a.name, e.name, COALESCE(e.backup_places, '') <> '', e.backup_daily_at, e.backup_daily_since
+		FROM environments e JOIN apps a ON a.id = e.app_id ORDER BY a.name, e.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := []BackupPlan{}
+	for rows.Next() {
+		var p BackupPlan
+		var since sql.NullTime
+		if err := rows.Scan(&p.EnvironmentID, &p.App, &p.Environment, &p.OwnPlaces, &p.DailyAt, &since); err != nil {
+			return nil, err
+		}
+		p.Since = since.Time
+		all = append(all, p)
+	}
+	return all, rows.Err()
+}
+
+// BackupBrief is a backup without what is in it, for looking at all of them.
+type BackupBrief struct {
+	ID                       int64
+	App, Environment, Server string
+	Status, Message          string
+	// Bytes of its archives
+	Size      int64
+	CreatedAt time.Time
+	// Without their objects
+	Copies []BackupCopy
+}
+
+// BackupBriefs returns every backup, the newest first; of one environment
+// when app isn't empty.
+func (db *DB) BackupBriefs(app, env string) ([]BackupBrief, error) {
+	rows, err := db.Query(`SELECT id, app, environment, server, status, COALESCE(message, ''), size, created_at FROM backups
+		WHERE ?1 = '' OR app = ?1 AND environment = ?2 ORDER BY id DESC`, app, env)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := []BackupBrief{}
+	at := map[int64]int{}
+	for rows.Next() {
+		var b BackupBrief
+		if err := rows.Scan(&b.ID, &b.App, &b.Environment, &b.Server, &b.Status, &b.Message, &b.Size, &b.CreatedAt); err != nil {
+			return nil, err
+		}
+		at[b.ID] = len(all)
+		all = append(all, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	copies, err := db.backupCopies(`JOIN backups b ON b.id = c.backup_id WHERE c.status <> ? AND (? = '' OR b.app = ? AND b.environment = ?)`,
+		CopyDeleting, app, app, env)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range copies {
+		if i, ok := at[c.BackupID]; ok {
+			c.Objects = nil
+			all[i].Copies = append(all[i].Copies, c)
+		}
+	}
+	return all, nil
+}
+
+// DefaultBackupPlaces says where backups go unless an environment says
+// otherwise. It's never empty.
+func (db *DB) DefaultBackupPlaces() ([]BackupPlace, error) { return db.BackupPlaces("", "") }
 
 // BackupPlaces says where an environment's backups go: what it says itself,
 // or everyone's, or the app's own node.

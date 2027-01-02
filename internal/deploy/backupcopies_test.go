@@ -118,6 +118,7 @@ func TestBackupCopies(t *testing.T) {
 		for name, test := range map[string]func(*copyBed){
 			"node-and-elsewhere": testNodeAndElsewhere, "only-elsewhere": testOnlyElsewhere, "through-docktrine": testThroughDocktrine,
 			"breaks": testBreaks, "no-room": testNoRoom, "damaged": testDamaged, "restart": testRestart, "deleting": testDeleting,
+			"every-day": testEveryDay,
 		} {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
@@ -669,5 +670,66 @@ func TestPrepare(t *testing.T) {
 	}
 	if _, err := v.store.Stat(context.Background(), v.install+"/about.json"); errors.Is(err, storage.ErrNotFound) {
 		t.Error("about.json is gone")
+	}
+}
+
+// One that is taken every day, and restoring from a place that was chosen.
+func testEveryDay(b *copyBed) {
+	_, dest := b.destination("every-day")
+	env := b.app("every-day", database.BackupPlace{}, database.BackupPlace{Destination: dest.UID})
+	b.write("every-day", "one")
+	now := time.Now().UTC()
+	at := now.Format("15:04")
+	b.must(b.d.db.ChangeBackupPlan(env.ID, database.BackupPlanChange{DailyAt: &at}))
+	last := map[string]appEnv{}
+	backups := func() []database.Backup {
+		b.Helper()
+		b.must(b.d.takeDaily(now, last))
+		all, err := b.d.db.ListBackups(env.App, env.Name)
+		b.must(err)
+		return all
+	}
+	if all := backups(); len(all) != 0 {
+		b.Fatalf("one was taken for a time before it was asked for: %+v", all)
+	}
+	dep, err := b.d.db.Exec(`INSERT INTO deployments (environment_id, image, spec, status) VALUES (?, 'x', '{}', 'succeeded')`, env.ID)
+	b.must(err)
+	id, err := dep.LastInsertId()
+	b.must(err)
+	_, err = b.d.db.Exec(`UPDATE environments SET current_deployment_id = ?, backup_daily_since = ? WHERE id = ?`, id, now.AddDate(0, 0, -1), env.ID)
+	b.must(err)
+	all := backups()
+	if len(all) != 1 || all[0].Reason != "it's taken every day" {
+		b.Fatalf("taken: %+v", all)
+	}
+	got := b.ended(all[0].ID)
+	b.is(got, database.BackupSucceeded, database.CopySucceeded)
+	if !b.runs("every-day") {
+		b.Error("the app doesn't run after it")
+	}
+	if all = backups(); len(all) != 1 {
+		b.Fatalf("it was taken again: %+v", all)
+	}
+
+	from := func(place string) error {
+		b.Helper()
+		b.write("every-day", "two")
+		_, err := b.d.Restore(got, RestoreOptions{From: place, CreatedBy: "test", HostAccess: true})
+		return err
+	}
+	if err := from("elsewhere"); err == nil || !strings.Contains(err.Error(), "isn't in elsewhere") {
+		b.Errorf("from a place that doesn't have it: %v", err)
+	}
+	// Without the one on the node, which would be first
+	b.must(deleteBackupFiles(context.Background(), b.cli, got.Path))
+	if err := from("own-node"); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		b.Errorf("from the node, which lost it: %v", err)
+	}
+	if files := b.files("every-day"); !strings.Contains(files, "two") {
+		b.Errorf("a refused restore left %q", files)
+	}
+	b.must(from("every-day"))
+	if files := b.files("every-day"); !strings.Contains(files, "one") {
+		b.Errorf("restored %q", files)
 	}
 }

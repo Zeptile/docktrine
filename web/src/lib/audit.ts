@@ -79,6 +79,7 @@ const verbs: Record<string, string> = {
   "secret.set": "set secrets of",
   "secret.delete": "deleted a secret of",
   "backup.create": "backed up",
+  "backup.places": "changed where or when backups are taken of",
   "backup.restore": "restored a backup of",
   "backup.delete": "deleted a backup of",
   "database.create": "created",
@@ -191,6 +192,11 @@ const verbs: Record<string, string> = {
   "registry.gc": "freed unused space in the registry",
   "import.analyze": "looked at what to import from",
   "import.apply": "started an import,",
+  "storage.destination_add": "added the destination",
+  "storage.destination_update": "changed the destination",
+  "storage.destination_check": "tried the destination",
+  "storage.destination_remove": "removed the destination",
+  "storage.backup_places": "changed where every app's backups go",
   "alert.channel_add": "added the alert channel",
   "alert.channel_update": "changed the alert channel",
   "alert.channel_remove": "removed the alert channel",
@@ -249,6 +255,7 @@ export const categoryGroups = [
       { id: "lb.", label: "Load balancer" },
       { id: "firewall.", label: "Firewall" },
       { id: "network.", label: "Private network" },
+      { id: "storage.", label: "Storage" },
     ],
   },
   {
@@ -281,7 +288,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "server.minimum", "server.container_accept", "env.below_minimum", "env.security_failed", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "server.minimum", "server.container_accept", "env.below_minimum", "env.security_failed", "storage.destination_add", "storage.destination_update", "storage.destination_remove", "storage.backup_places", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {

@@ -41,18 +41,21 @@ func CheckName(name string) error {
 	if !namePattern.MatchString(name) {
 		return invalid("a name has lowercase letters, digits and dashes, and at most 63 of them")
 	}
+	if name == OwnNode {
+		return invalid("%s stands for each app's own node: choose another name", OwnNode)
+	}
 	return nil
 }
 
 // Invalid is an error about what someone typed.
 func Invalid(format string, args ...any) error { return invalid(format, args...) }
 
-// AddS3 tries a bucket and saves it with what it can do. Nothing is saved when
-// it can't be used.
-func AddS3(ctx context.Context, db *database.DB, box *secrets.Box, name string, place storage.S3Place, keys storage.S3Keys, by string) (*database.StorageDestination, error) {
-	if err := CheckName(name); err != nil {
-		return nil, err
-	}
+// OwnNode stands for an app's own node where a destination's name would, so none
+// can be called that.
+const OwnNode = "own-node"
+
+// ready completes and checks what someone typed.
+func ready(place *storage.S3Place, keys *storage.S3Keys) (*storage.S3, error) {
 	place.Endpoint = strings.ToLower(strings.TrimRight(strings.TrimSpace(place.Endpoint), "/"))
 	place.Bucket = strings.TrimSpace(place.Bucket)
 	place.Region = cmp.Or(strings.TrimSpace(place.Region), defaultRegion)
@@ -69,52 +72,152 @@ func AddS3(ctx context.Context, db *database.DB, box *secrets.Box, name string, 
 			return nil, &InvalidError{err}
 		}
 	}
-	s, err := storage.NewS3(place, keys, storage.Provides{})
+	s, err := storage.NewS3(*place, *keys, storage.Provides{})
 	if err != nil {
 		return nil, &InvalidError{err}
 	}
+	return s, nil
+}
 
+// sameFolder refuses a folder that another destination is already: two copies
+// there would be one. except is the uid of one that may be.
+func sameFolder(db *database.DB, place storage.S3Place, except string) error {
 	all, err := db.ListStorageDestinations()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, d := range all {
-		if d.Name == name {
-			return nil, database.ErrDestinationExists
-		}
-		if d.Kind != database.DestinationS3 {
+		if d.Kind != database.DestinationS3 || d.UID == except {
 			continue
 		}
 		var other storage.S3Place
 		if err := json.Unmarshal(d.Settings, &other); err != nil {
-			return nil, fmt.Errorf("reading where %s is: %w", d.Name, err)
+			return fmt.Errorf("reading where %s is: %w", d.Name, err)
 		}
-		// Two copies there would be one
-		if other.Endpoint == place.Endpoint && other.Bucket == place.Bucket && other.Prefix == place.Prefix {
-			return nil, invalid("%s is that folder already", d.Name)
+		if samePlace(other, place) {
+			return invalid("%s is that folder already", d.Name)
 		}
 	}
+	return nil
+}
 
+func samePlace(a, b storage.S3Place) bool {
+	return a.Endpoint == b.Endpoint && a.Bucket == b.Bucket && a.Prefix == b.Prefix
+}
+
+// fill sets what is saved of outside S3 that was just tried.
+func fill(d *database.StorageDestination, box *secrets.Box, place storage.S3Place, keys storage.S3Keys, can storage.Provides) error {
+	now := time.Now()
+	d.State, d.Message, d.CheckedAt = database.DestinationOK, "", &now
+	secret, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	if d.Settings, err = json.Marshal(place); err != nil {
+		return err
+	}
+	if d.Provides, err = json.Marshal(can); err != nil {
+		return err
+	}
+	d.Credentials, err = box.Encrypt(string(secret))
+	return err
+}
+
+// AddS3 tries a bucket and saves it with what it can do. Nothing is saved when
+// it can't be used.
+func AddS3(ctx context.Context, db *database.DB, box *secrets.Box, name string, place storage.S3Place, keys storage.S3Keys, by string) (*database.StorageDestination, error) {
+	if err := CheckName(name); err != nil {
+		return nil, err
+	}
+	s, err := ready(&place, &keys)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.GetStorageDestination(name); err == nil {
+		return nil, database.ErrDestinationExists
+	} else if !errors.Is(err, database.ErrNoDestination) {
+		return nil, err
+	}
+	if err := sameFolder(db, place, ""); err != nil {
+		return nil, err
+	}
 	can, err := try(ctx, s)
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now()
-	d := &database.StorageDestination{UID: database.NewUID(), Name: name, Kind: database.DestinationS3, State: database.DestinationOK, CheckedAt: &now, CreatedBy: by}
-	if d.Settings, err = json.Marshal(place); err != nil {
-		return nil, err
-	}
-	if d.Provides, err = json.Marshal(can); err != nil {
-		return nil, err
-	}
-	secret, err := json.Marshal(keys)
-	if err != nil {
-		return nil, err
-	}
-	if d.Credentials, err = box.Encrypt(string(secret)); err != nil {
+	d := &database.StorageDestination{UID: database.NewUID(), Name: name, Kind: database.DestinationS3, CreatedBy: by}
+	if err := fill(d, box, place, keys, can); err != nil {
 		return nil, err
 	}
 	return d, db.AddStorageDestination(d)
+}
+
+// S3Change is what to change of outside S3; nil leaves it as it is.
+type S3Change struct {
+	Endpoint, Bucket, Prefix, Region, CACert *string
+	AccessKey, SecretKey                     *string
+}
+
+// ChangeS3 tries outside S3 with other keys, or where its bucket is now, and
+// saves that. kept is an object that has to be there when it's another bucket,
+// if there is any: without it, what was sent before would be lost from sight.
+// Nothing is saved when it can't be used.
+func ChangeS3(ctx context.Context, db *database.DB, box *secrets.Box, d *database.StorageDestination, to S3Change, kept string) (*database.StorageDestination, error) {
+	if d.Kind != database.DestinationS3 {
+		return nil, invalid("only outside S3 can be changed. Add another destination, and remove %s", d.Name)
+	}
+	var place storage.S3Place
+	if err := json.Unmarshal(d.Settings, &place); err != nil {
+		return nil, fmt.Errorf("the settings of %s can't be read: %w", d.Name, err)
+	}
+	before := place
+	var keys storage.S3Keys
+	if to.AccessKey == nil || to.SecretKey == nil {
+		// One half of a key goes with no other
+		if to.AccessKey != nil || to.SecretKey != nil {
+			return nil, invalid("an access key and its secret key are changed together")
+		}
+		var err error
+		if keys, err = readKeys(box, d); err != nil {
+			return nil, err
+		}
+	} else {
+		keys = storage.S3Keys{AccessKey: *to.AccessKey, SecretKey: *to.SecretKey}
+	}
+	for from, field := range map[*string]*string{to.Endpoint: &place.Endpoint, to.Bucket: &place.Bucket, to.Prefix: &place.Prefix, to.Region: &place.Region, to.CACert: &place.CACert} {
+		if from != nil {
+			*field = *from
+		}
+	}
+	s, err := ready(&place, &keys)
+	if err != nil {
+		return nil, err
+	}
+	// Whoever runs another server could use what it's sent there
+	if place.Endpoint != before.Endpoint && to.SecretKey == nil {
+		return nil, invalid("another address needs its access key and secret key")
+	}
+	if err := sameFolder(db, place, d.UID); err != nil {
+		return nil, err
+	}
+	can, err := try(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if kept != "" && !samePlace(before, place) {
+		ctx, cancel := context.WithTimeout(ctx, tryTimeout)
+		defer cancel()
+		if _, err := s.Stat(ctx, kept); errors.Is(err, storage.ErrNotFound) {
+			return nil, invalid("what %s has isn't there. Copy the folder over first, or add it as another destination", d.Name)
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	changed := *d
+	if err := fill(&changed, box, place, keys, can); err != nil {
+		return nil, err
+	}
+	return &changed, db.ChangeStorageDestination(d, &changed)
 }
 
 func try(ctx context.Context, s *storage.S3) (storage.Provides, error) {
@@ -176,14 +279,21 @@ func openS3(box *secrets.Box, d *database.StorageDestination) (*storage.S3, erro
 	if err := errors.Join(json.Unmarshal(d.Settings, &place), json.Unmarshal(d.Provides, &can)); err != nil {
 		return nil, fmt.Errorf("the settings of %s can't be read: %w", d.Name, err)
 	}
-	secret, err := box.Decrypt(d.Credentials)
+	keys, err := readKeys(box, d)
 	if err != nil {
-		return nil, fmt.Errorf("the keys of %s can't be decrypted: Docktrine's own secret key isn't the one they were saved with", d.Name)
-	}
-	var keys storage.S3Keys
-	// Its error could quote them
-	if json.Unmarshal([]byte(secret), &keys) != nil {
-		return nil, fmt.Errorf("the keys of %s can't be read", d.Name)
+		return nil, err
 	}
 	return storage.NewS3(place, keys, can)
+}
+
+func readKeys(box *secrets.Box, d *database.StorageDestination) (keys storage.S3Keys, err error) {
+	secret, err := box.Decrypt(d.Credentials)
+	if err != nil {
+		return keys, fmt.Errorf("the keys of %s can't be decrypted: Docktrine's own secret key isn't the one they were saved with", d.Name)
+	}
+	// Its error could quote them
+	if json.Unmarshal([]byte(secret), &keys) != nil {
+		return keys, fmt.Errorf("the keys of %s can't be read", d.Name)
+	}
+	return keys, nil
 }

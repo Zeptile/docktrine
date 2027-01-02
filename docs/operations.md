@@ -51,13 +51,15 @@ environment before its setup command runs:
   If there's no room, the deploy fails before changing anything.
 - **When**: before setup commands (default), before every deploy that
   changes the version, or never; set under **Configure**. **Back up now**
-  takes one any time.
-- **Keeping**: the last 5 (or your number). The newest is never deleted
-  automatically.
+  takes one any time. Also [every day](#every-day), if you want.
+- **Where**: on the app's own node, which is lost together with the app. Send
+  them [elsewhere too](#keeping-backups-elsewhere).
+- **Keeping**: the last 5 (or your number), in each place. The newest is never
+  deleted automatically.
 - **Restoring**: **Restore** on the Backups tab replaces the volumes and
   redeploys what ran at the time, so code matches data (or keeps what runs now).
 - **On another node**: for when the app's own node is gone, or to move it. The
-  API and the MCP tool `restore_backup` take a `node`. See
+  CLI, the API and the MCP tool `restore_backup` take a node. See
   [below](#restoring-on-another-node).
 
 Destroying an environment keeps its backups unless you choose otherwise, so
@@ -75,19 +77,83 @@ environments:
       keep: 10
 ```
 
+### Keeping backups elsewhere
+
+A backup on the app's own node is no help when that node is lost. A
+**destination** is another place for them: a bucket at any S3-compatible
+provider, or the disk of another node.
+
+```sh
+docktrine storage destinations add offsite \
+  --address https://s3.example.com --bucket backups --access-key AKIA...
+docktrine storage send --to own-node --to offsite=10,30d
+```
+
+- **Adding one** asks for the secret key, and writes, reads and deletes a small
+  object. If that doesn't work, nothing is saved. Docktrine tries it again every
+  day, and every 10 minutes while it fails.
+- **`storage send`** sets where every app's new backups go: to each `--to`.
+  `own-node` is each app's own node. `=10,30d` keeps the last 10 there, and all
+  from the last 30 days.
+- **One app can differ**: `docktrine backups places prod --to offsite`, and
+  `--follow` to do as the others again.
+- **A node's disk**: `docktrine storage destinations add on-n2 --node n2`. Two
+  nodes can keep each other's backups. It's in `/var/lib/docktrine/storage`, or
+  in a directory of yours with `--path`.
+- **They are encrypted** before they leave the node. The key is only in Docktrine's
+  own `data/` directory: **keep a copy of `data/` somewhere else too.** Without it,
+  nobody can read the backups in a destination, and you neither.
+- **Nodes never get the keys of the bucket.** They send straight to it with links
+  that work for one part of one file, for an hour.
+- **Removing one** leaves what is stored there, but Docktrine can't restore it any
+  more, also when you add the same folder again. It's refused while backups go
+  there.
+
+To see how every app is doing, with a warning for each that would be lost with its
+node:
+
+```sh
+docktrine storage backups     # every app
+docktrine backups prod        # one app, and each of its backups
+```
+
+- **Newest** is the newest backup that can be restored now. **Off its node** is the
+  newest that still can when the node is lost. What is in a destination that
+  doesn't answer isn't counted.
+- A stack from Git is only listed once it has a backup, as Docktrine doesn't know
+  its volumes before that. Previews aren't listed.
+- If one place fails, the others still get the backup. An [alert](alerts.md) says
+  which. That copy isn't tried again: the next backup is.
+
+You need `storage.manage` for destinations and where everyone's backups go, and
+also `servers.manage` on a node for its disk. For one app, `backups.manage` on it.
+
+### Every day
+
+```sh
+docktrine backups places prod --daily 03:00    # in your time; off to stop
+```
+
+- **The app stops while it's backed up,** as for every backup.
+- If Docktrine or the node is down at that time, it's taken within 2 hours. After
+  that it waits for the next day, rather than stop your app in the morning, and an
+  alert says that it's late.
+- A backup that was taken since then for another reason counts.
+- On each node one is taken after the other.
+- The time is kept in UTC, so it moves by an hour with daylight saving time.
+
 ### Restoring on another node
 
 ```sh
-curl -X POST -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
-  -d '{"node": "n2", "redeploy": true}' \
-  https://docktrine.example.com/api/apps/shop/prod/backups/12/restore
+docktrine backups restore prod 12 --node n2
 ```
 
 - **Where the data comes from**: a copy of the backup in another place. If there
-  is none, it comes from the old node, as long as that still answers.
-- **`redeploy` moves the app.** Once the data is on the new node, the app stops on
-  the old one and is deployed on the new one. Without `redeploy` only the
-  data is put there.
+  is none, it comes from the old node, as long as that still answers. `--from
+  offsite` takes only that one.
+- **It moves the app.** Once the data is on the new node, the app stops on
+  the old one and is deployed on the new one. With `--data-only` (in the API,
+  without `redeploy`) only the data is put there.
 - **What was written after the backup** isn't on the new node. The volumes on
   the old node stay as they are.
 - **If the old node comes back,** it starts the app's old containers again, on the

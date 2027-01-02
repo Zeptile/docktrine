@@ -68,7 +68,7 @@ func (h *Handler) StartWatch(ctx context.Context) {
 
 // Watch updates the alerts about failed sign-ins, backups and API keys.
 func (h *Handler) Watch(now time.Time) error {
-	return errors.Join(h.watchSignIns(now), h.watchBackups(), h.watchKeys(now), h.watchKeyOwners())
+	return errors.Join(h.watchSignIns(now), h.watchBackups(now), h.watchKeys(now), h.watchKeyOwners())
 }
 
 // watchKeys warns before an API key expires, and once it has: renewing or
@@ -242,7 +242,9 @@ func (h *Handler) watchSignIns(now time.Time) error {
 	return h.db.ResolveAlerts(database.AlertSignIn, keep)
 }
 
-func (h *Handler) watchBackups() error {
+// watchBackups opens an alert for each environment whose newest backup failed or
+// isn't where it should be, and for each whose daily one wasn't taken.
+func (h *Handler) watchBackups(now time.Time) error {
 	failed, err := h.db.FailedBackups()
 	if err != nil {
 		return err
@@ -261,7 +263,35 @@ func (h *Handler) watchBackups() error {
 			return err
 		}
 	}
-	return h.db.ResolveAlerts(database.AlertBackupFailed, keep)
+	states, err := h.deployer.BackupStates(now)
+	if err != nil {
+		return err
+	}
+	late := []string{}
+	for _, s := range states {
+		if s.State == deploy.BackupsDestroyed {
+			continue
+		}
+		name := s.App + "/" + s.Environment
+		good := "It has none that can be restored"
+		if s.Newest != nil {
+			good = "The newest that can be restored is from " + s.Newest.At.UTC().Format("2006-01-02 15:04 MST")
+		}
+		if why := s.Missing(); why != "" && !slices.Contains(keep, name) {
+			keep = append(keep, name)
+			if err := h.db.OpenAlert(database.AlertBackupFailed, name, database.AlertWarning, why+". "+good); err != nil {
+				return err
+			}
+		}
+		if s.Late {
+			late = append(late, name)
+			if err := h.db.OpenAlert(database.AlertBackupLate, name, database.AlertWarning, fmt.Sprintf("%s is to be backed up every day at %s UTC, and wasn't%s. %s",
+				name, s.DailyAt, h.deployer.WhyNotDaily(s.App, s.Environment), good)); err != nil {
+				return err
+			}
+		}
+	}
+	return errors.Join(h.db.ResolveAlerts(database.AlertBackupFailed, keep), h.db.ResolveAlerts(database.AlertBackupLate, late))
 }
 
 // WatchAudit checks the audit log's hashes.

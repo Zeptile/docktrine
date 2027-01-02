@@ -35,7 +35,10 @@ const (
 	// subject is the address or "user <name>"
 	AlertSignIn = "sign-in-failures"
 	// An environment's newest backup failed; the subject is "<app>/<env>"
+	// or didn't get to one of the places it should be in
 	AlertBackupFailed = "backup-failed"
+	// An environment's daily backup wasn't taken; the subject is "<app>/<env>"
+	AlertBackupLate = "backup-late"
 	// A node's Docker doesn't answer; the subject is the node's name
 	AlertNodeUnreachable = "node-unreachable"
 	// A serious finding of a node's checks (internal/nodechecks), or of the
@@ -71,7 +74,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertNodeSecurity, AlertContainerLooser, AlertAuditChain,
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertBackupLate, AlertNodeUnreachable, AlertNodeSecurity, AlertContainerLooser, AlertAuditChain,
 	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
 	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections, AlertDocktrineUpdate}
 

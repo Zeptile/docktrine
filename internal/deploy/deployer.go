@@ -101,6 +101,8 @@ type Deployer struct {
 	ops map[string]string
 	// Backups on their way to destinations, by their ID (backupcopies.go)
 	copies map[int64]*copying
+	// Why the daily backup of an environment didn't start (backupdaily.go)
+	dailyErrs map[appEnv]string
 	// Held while old backups are deleted
 	pruning sync.Mutex
 	// Ends the running deploy of an environment, by its ID (quarantine.go)

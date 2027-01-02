@@ -30,7 +30,7 @@ fi
 wait
 
 tests=("$@")
-[ $# -gt 0 ] || tests=(node-and-elsewhere only-elsewhere through-docktrine breaks no-room damaged restart deleting)
+[ $# -gt 0 ] || tests=(node-and-elsewhere only-elsewhere through-docktrine breaks no-room damaged restart deleting every-day)
 declare -A running
 for t in "${tests[@]}"; do
 	# shellcheck disable=SC2016

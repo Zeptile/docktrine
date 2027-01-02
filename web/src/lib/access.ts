@@ -30,7 +30,7 @@ export interface Resource {
 
 // The same as GlobalOnly in internal/access; TestWebKnowsThePermissions
 // (cmd/api) fails when they differ
-const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "alerts.manage", "docktrine.update", "routes.view", "routes.manage", "network.route", "network.view", "network.manage"]);
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "alerts.manage", "docktrine.update", "storage.view", "storage.manage", "routes.view", "routes.manage", "network.route", "network.view", "network.manage"]);
 
 function isGlobal(s: Scope) {
   return s.kind === "global" || !s.kind;
@@ -128,7 +128,7 @@ export const permissionGroups = (catalog: PermissionInfo[]): PermissionGroup[] =
 
 // Permissions that come with another, as access.Expand adds them (checked
 // by TestWebKnowsThePermissions)
-export const implied: Partial<Record<Permission, Permission[]>> = { "routes.manage": ["routes.view"] };
+export const implied: Partial<Record<Permission, Permission[]>> = { "routes.manage": ["routes.view"], "storage.manage": ["storage.view"] };
 
 export const expand = (perms: Permission[]): Permission[] => [...new Set(perms.flatMap((p) => [p, ...(implied[p] ?? [])]))];
 
@@ -139,7 +139,7 @@ export const needs: Partial<Record<Permission, Permission>> = { "network.route":
 // app, into the machines, the traffic or other people's access
 const powerful = new Set<Permission>([
   "apps.deploy_host", "containers.create", "containers.shell", "databases.console", "servers.manage", "routes.manage", "network.manage",
-  "users.manage", "keys.manage", "import.run", "docktrine.update",
+  "storage.manage", "users.manage", "keys.manage", "import.run", "docktrine.update",
 ]);
 export const isPowerful = (p: Permission) => powerful.has(p);
 

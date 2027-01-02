@@ -29,6 +29,7 @@ var OwnContentPaths = []string{
 	"/api/routes",
 	"/api/servers",
 	"/api/stacks/",
+	"/api/storage/",
 	"/mcp",
 	"/v2/",
 }

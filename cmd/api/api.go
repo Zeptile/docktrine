@@ -417,8 +417,20 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Delete("/:app/:env/secrets/:key", act("secret.delete", "env"), onAppPath(access.SecretsWrite), handler.DeleteSecret)
 	apps.Get("/:app/:env/backups", onEnv(access.AppsView), handler.ListBackups)
 	apps.Post("/:app/:env/backups", act("backup.create", "env"), onEnv(access.BackupsManage), handler.CreateBackup)
+	apps.Put("/:app/:env/backups/places", act("backup.places", "env"), onEnv(access.BackupsManage), handler.SetBackupPlaces)
 	apps.Post("/:app/:env/backups/:id/restore", act("backup.restore", "env"), onEnv(access.BackupsManage), handler.RestoreBackup)
 	apps.Delete("/:app/:env/backups/:id", act("backup.delete", "env"), onEnv(access.BackupsManage), handler.DeleteBackup)
+
+	// Where backups are kept. A node's disk also takes servers.manage on the
+	// node, in the handler, and the apps are those that one can see
+	store := api.Group("/storage")
+	store.Get("/destinations", need(access.StorageView), handler.ListDestinations)
+	store.Post("/destinations", act("storage.destination_add", "destination"), need(access.StorageManage), confirmed, handler.AddDestination)
+	store.Patch("/destinations/:name", act("storage.destination_update", "destination"), need(access.StorageManage), confirmed, handler.UpdateDestination)
+	store.Post("/destinations/:name/check", act("storage.destination_check", "destination"), need(access.StorageManage), handler.CheckDestination)
+	store.Delete("/destinations/:name", act("storage.destination_remove", "destination"), need(access.StorageManage), confirmed, handler.RemoveDestination)
+	store.Get("/backups", handler.ListBackupStates)
+	store.Put("/backups/places", act("storage.backup_places", ""), need(access.StorageManage), confirmed, handler.SetDefaultBackupPlaces)
 
 	// Managed databases. The new one's node and name come from the body, so
 	// the handler checks them. Destroying asks to confirm in its handler:

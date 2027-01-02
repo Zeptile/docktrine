@@ -227,6 +227,59 @@ func (a *args) texts(name string) []string {
 	return out
 }
 
+// places reads where backups go, for the API's body. The same keep and keep_days
+// count in each.
+func (a *args) places() []map[string]any {
+	out := []map[string]any{}
+	for _, name := range a.texts("places") {
+		p := map[string]any{"destination": name}
+		for _, k := range []string{"keep", "keep_days"} {
+			if n, ok := a.integer(k); ok {
+				p[k] = n
+			}
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// placesProps are what places reads.
+func placesProps(more map[string]any) map[string]any {
+	p := map[string]any{
+		"places":    list("Every new backup goes to all of these: names from list_destinations, or own-node for the app's own node"),
+		"keep":      num("Keep this many in each of them; as many as the app says if left out"),
+		"keep_days": num("Also keep all from this many days"),
+	}
+	maps.Copy(p, more)
+	return p
+}
+
+// destination reads what adding and changing one have in common.
+func (a *args) destination() map[string]any {
+	body := map[string]any{}
+	for _, k := range []string{"address", "bucket", "folder", "region", "ca_cert", "access_key", "secret_key"} {
+		if v := a.str(k); v != "" {
+			body[k] = v
+		}
+	}
+	return body
+}
+
+func destinationProps(more map[string]any) map[string]any {
+	p := map[string]any{
+		"name":       str("The destination's name: lowercase letters, digits and dashes, e.g. offsite"),
+		"address":    str("The storage's address, like https://s3.example.com, without the bucket"),
+		"bucket":     str("The bucket, which exists already"),
+		"folder":     str("The folder in it (docktrine if left out)"),
+		"region":     str("The region (us-east-1 if left out)"),
+		"ca_cert":    str("PEM of the certificate authority, for storage with a private certificate"),
+		"access_key": str("Access key"),
+		"secret_key": str("Secret key; never returned"),
+	}
+	maps.Copy(p, more)
+	return p
+}
+
 // logLines reads which lines of a log to return.
 func (a *args) logLines() url.Values {
 	tail, ok := a.integer("tail")
@@ -439,10 +492,17 @@ var tools = []tool{
 	},
 	{
 		Name: "list_backups", Title: "List backups",
-		Description: "An environment's volume backups, newest first, with their status. Status elsewhere: it's only in the destinations listed in copies, and can be restored like one that succeeded. Works for destroyed environments too.",
+		Description: "An environment's volume backups, newest first, with their status. state says how they are doing as a whole, as backups_overview does for every app: read its warnings to the user. destinations names where they can go (set_backup_places). Status elsewhere: it's only in the destinations listed in copies, and can be restored like one that succeeded. Works for destroyed environments too.",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/backups"} },
+	},
+
+	{
+		Name: "backups_overview", Title: "How every app's backups are doing",
+		Description: "For each environment you can see that has backups or a volume: state (the worst of: failed; late, the daily one wasn't taken; none; only-on-node, so lost with its node; running; ok; destroyed), warnings in sentences, newest (the newest backup that can be restored) and newest_off_node (the newest that still can when the node is lost), and places (where there are any, whether new ones go there, and whether it's off the node). places at the top is where backups go unless an app says otherwise. A stack from Git is only listed once it has a backup.",
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/storage/backups"} },
 	},
 
 	// Deploying and managing apps: deployer
@@ -654,6 +714,34 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/backups"} },
 	},
 	{
+		Name: "set_backup_places", Title: "Set where and when an app is backed up",
+		Description: "Change where an environment's new backups go (places), for it alone, or back to where everyone's go (follow_default), and whether one is also taken every day (daily_at, in UTC; \"off\" for only before deploys). The app stops while a backup is taken: agree the time with the user. What's left out stays; keep and keep_days go with places. Backups that are elsewhere already stay there. Returns how its backups are doing (see backups_overview).",
+		Permission:  access.BackupsManage, Idempotent: true,
+		Properties: envProps(placesProps(map[string]any{
+			"follow_default": flag("Send them where everyone's go, instead of places"),
+			"daily_at":       str(`Every day at this time in UTC, like 03:00; "off" for not every day`),
+		})),
+		Required: []string{"app", "env"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			places := a.places()
+			switch follow := a.boolean("follow_default"); {
+			case follow && len(places) > 0:
+				a.fail("give places or follow_default, not both")
+			case follow || len(places) > 0:
+				body["places"] = places
+			}
+			switch at := a.str("daily_at"); at {
+			case "":
+			case "off":
+				body["daily_at"] = ""
+			default:
+				body["daily_at"] = at
+			}
+			return request{method: "PUT", path: a.env() + "/backups/places", body: body}
+		},
+	},
+	{
 		Name: "restore_backup", Title: "Restore a backup",
 		Description: "Replace an environment's volumes with a backup's. Data written since the backup is lost. With redeploy, also deploy again what ran when it was taken. With node, restore it on another node, as when its own is gone: redeploy moves the environment there. Tell the user what the message says about the old node and docktrine.yaml.",
 		Permission:  access.BackupsManage, Destructive: true,
@@ -661,6 +749,7 @@ var tools = []tool{
 			"backup_id": num("Backup ID, from list_backups"),
 			"redeploy":  flag("Also redeploy what ran when the backup was taken"),
 			"node":      str("Restore it on this node; where the environment is if left out"),
+			"from":      str("Take it from this place only: a destination in its copies, or own-node for the node it was taken on. The first that has it if left out"),
 			"confirm":   confirmProp,
 		}),
 		Required: []string{"app", "env", "backup_id", "confirm"},
@@ -671,12 +760,15 @@ var tools = []tool{
 			if node := a.str("node"); node != "" {
 				body["node"] = node
 			}
+			if from := a.str("from"); from != "" {
+				body["from"] = from
+			}
 			return request{method: "POST", path: path + "/backups/" + a.id("backup_id") + "/restore", body: body}
 		},
 	},
 	{
 		Name: "delete_backup", Title: "Delete a backup",
-		Description: "Delete a backup's files from its node, for good.",
+		Description: "Delete a backup from its node and from every destination, for good.",
 		Permission:  access.BackupsManage, Destructive: true, Idempotent: true,
 		Properties: envProps(map[string]any{"backup_id": num("Backup ID"), "confirm": confirmProp}),
 		Required:   []string{"app", "env", "backup_id", "confirm"},
@@ -2089,7 +2181,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), a container that runs with more than it was deployed with (container-looser; needs apps.view on the environment, see container_checks), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, docktrine-update, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), a container that runs with more than it was deployed with (container-looser; needs apps.view on the environment, see container_checks), an environment whose latest backup failed or isn't in every place it should be in (backup-failed; needs apps.view on it), or whose daily one wasn't taken (backup-late; the same), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, docktrine-update, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -2098,6 +2190,76 @@ var tools = []tool{
 				q.Set("resolved", "true")
 			}
 			return request{method: "GET", path: "/api/alerts", query: q}
+		},
+	},
+	{
+		Name: "list_destinations", Title: "List the destinations of backups",
+		Description: "Places besides the apps' own nodes where backups are kept. Each: name, kind (s3, or node: the disk of another node), where it is, state (ok, or failing with why in message; then nothing there can be restored), provides (what trying it has shown), default (everyone's backups go there), apps (that say so themselves), backups and bytes in it, and only_here (how many of those are in no other place). places is where backups go unless an app says otherwise; own-node is each app's own node. Tell the user what note says.",
+		Permission:  access.StorageView, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/storage/destinations"} },
+	},
+	{
+		Name: "add_destination", Title: "Add a destination for backups",
+		Description: "Add outside S3 (address, bucket, access_key and secret_key), or the disk of a node (node, which takes servers.manage on it). It's tried first, and not saved when it doesn't work. Nothing goes there until set_default_backup_places or set_backup_places. Backups are encrypted before they're sent, but use only an address that the user gave. A node's disk only helps the apps on other nodes.",
+		Permission:  access.StorageManage, OpenWorld: true,
+		Properties: destinationProps(map[string]any{
+			"node": str("For a node's disk, instead of S3: the node"),
+			"path": str("For a node's disk: a directory there that exists. /var/lib/docktrine/storage if left out, which is made"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body := a.destination()
+			body["name"] = a.segment("name", true)
+			if node := a.str("node"); node != "" {
+				if len(body) > 1 {
+					a.fail("give a node, or an address with its bucket and keys, not both")
+				}
+				body["kind"], body["node"] = "node", node
+				if path := a.str("path"); path != "" {
+					body["path"] = path
+				}
+			}
+			return request{method: "POST", path: "/api/storage/destinations", body: body}
+		},
+	},
+	{
+		Name: "update_destination", Title: "Change a destination",
+		Description: "Change the keys of outside S3 (both together), or where its bucket is now. What's left out stays. Another address needs both keys. It's tried first, and backups it has must be in the new place already; otherwise nothing is saved.",
+		Permission:  access.StorageManage, Idempotent: true, OpenWorld: true,
+		Properties: destinationProps(nil), Required: []string{"name"},
+		Build: func(a *args) request {
+			body := a.destination()
+			return request{method: "PATCH", path: "/api/storage/destinations/" + a.segment("name", true), body: body}
+		},
+	},
+	{
+		Name: "check_destination", Title: "Try a destination now",
+		Description: "Write, read and delete a small object in a destination. Returns it as it is then: state ok, or failing with why in message. Docktrine does this every day by itself.",
+		Permission:  access.StorageManage, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{"name": str("The destination's name")}, Required: []string{"name"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/storage/destinations/" + a.segment("name", true) + "/check"}
+		},
+	},
+	{
+		Name: "remove_destination", Title: "Remove a destination",
+		Description: "Forget a destination and its keys. What is stored there stays, but Docktrine can't restore it any more: tell the user how many backups are only_here (list_destinations) first. Refused while backups go there.",
+		Permission:  access.StorageManage, Destructive: true,
+		Properties: map[string]any{"name": str("The destination's name"), "confirm": str("Must repeat the destination's name, to confirm")},
+		Required:   []string{"name", "confirm"},
+		Build: func(a *args) request {
+			name := a.segment("name", true)
+			a.confirm(name)
+			return request{method: "DELETE", path: "/api/storage/destinations/" + name}
+		},
+	},
+	{
+		Name: "set_default_backup_places", Title: "Set where backups go",
+		Description: "Where every app's new backups go, unless it says otherwise (set_backup_places). Keep own-node in the list unless the user wants otherwise: restoring from there is fastest. What is in other places already stays.",
+		Permission:  access.StorageManage, Idempotent: true,
+		Properties: placesProps(nil), Required: []string{"places"},
+		Build: func(a *args) request {
+			return request{method: "PUT", path: "/api/storage/backups/places", body: map[string]any{"places": a.places()}}
 		},
 	},
 	{

@@ -1075,6 +1075,10 @@ func (d *Deployer) release(app, env string) {
 // BackupNow starts a backup of an environment and returns it while it
 // runs. Its containers stop for as long as it takes.
 func (d *Deployer) BackupNow(env *database.Environment, createdBy string) (*database.Backup, error) {
+	return d.backupNow(env, "it was asked for", createdBy)
+}
+
+func (d *Deployer) backupNow(env *database.Environment, reason, createdBy string) (*database.Backup, error) {
 	server, err := d.db.ResolveServer(env.Server)
 	if err != nil {
 		return nil, err
@@ -1113,7 +1117,7 @@ func (d *Deployer) BackupNow(env *database.Environment, createdBy string) (*data
 		cleanup()
 		return nil, fmt.Errorf("%s/%s has no volumes to back up", env.App, env.Name)
 	}
-	b, err := d.recordBackup(plan, backupMeta{reason: "it was asked for", createdBy: createdBy, current: current})
+	b, err := d.recordBackup(plan, backupMeta{reason: reason, createdBy: createdBy, current: current})
 	if err != nil {
 		cleanup()
 		return nil, err

@@ -17,6 +17,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/storage"
+	"github.com/Zeptile/docktrine/internal/storage/destinations"
 	"github.com/Zeptile/docktrine/internal/storage/sending"
 	"github.com/Zeptile/docktrine/internal/storage/storagekeys"
 	"github.com/docker/docker/api/types/container"
@@ -595,6 +596,8 @@ func (d *Deployer) StartBackups(ctx context.Context) {
 		}
 	}
 	d.running.Go(func() { d.startStopped(ctx) })
+	go d.everyDay(ctx)
+	go d.keepTrying(ctx)
 	go func() {
 		ticker := time.NewTicker(settleEvery)
 		defer ticker.Stop()
@@ -1011,10 +1014,10 @@ func (d *Deployer) fetchFromNode(ctx context.Context, cli *client.Client, b *dat
 // fetchBackup finds a place from which a backup can be restored, and gives
 // the directory or volume on server that has its archives, all checked. The
 // app's own node comes first when that is server, and last when it isn't: it's
-// probably gone. Nothing was touched until then.
-func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, server *database.Server, b *database.Backup, log printer) (dir string, done func(), err error) {
+// probably gone. With from, it's only that place. Nothing was touched until then.
+func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, server *database.Server, b *database.Backup, from string, log printer) (dir string, done func(), err error) {
 	failed := []error{}
-	own, here := b.Status == database.BackupSucceeded, b.Server == server.Name
+	own, here := b.Status == database.BackupSucceeded && (from == "" || from == destinations.OwnNode), b.Server == server.Name
 	if own && here {
 		if err := checkArchives(ctx, cli, b.Path, b.Items); err == nil {
 			return b.Path, func() {}, nil
@@ -1046,7 +1049,7 @@ func (d *Deployer) fetchBackup(ctx context.Context, cli *client.Client, server *
 		return "", nil, err
 	}
 	for _, c := range copies {
-		if c.Status != database.CopySucceeded || ctx.Err() != nil {
+		if c.Status != database.CopySucceeded || from != "" && c.Destination != from || ctx.Err() != nil {
 			continue
 		}
 		dir, err := check(d.fetchCopy(ctx, cli, c, b.Items, unpacked, log))

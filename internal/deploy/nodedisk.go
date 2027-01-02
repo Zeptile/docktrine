@@ -264,3 +264,47 @@ func (d *Deployer) placesFrom(app, env, server string) ([]database.BackupPlace, 
 	}
 	return from, nil
 }
+
+// ChangeS3 changes how outside S3 is reached, or where it is now: see
+// destinations.ChangeS3. Something that was sent there has to be there.
+func (d *Deployer) ChangeS3(ctx context.Context, dest *database.StorageDestination, to destinations.S3Change) (*database.StorageDestination, error) {
+	kept, err := d.db.NewestCopyIn(dest.ID)
+	if err != nil {
+		return nil, err
+	}
+	if kept != "" {
+		install, err := d.db.InstallUID()
+		if err != nil {
+			return nil, err
+		}
+		kept = (&vault{install: install}).object(kept, listName)
+	}
+	return destinations.ChangeS3(ctx, d.db, d.box, dest, to, kept)
+}
+
+// AddS3 tries a bucket and saves it: see destinations.AddS3.
+func (d *Deployer) AddS3(ctx context.Context, name string, place storage.S3Place, keys storage.S3Keys, by string) (*database.StorageDestination, error) {
+	return destinations.AddS3(ctx, d.db, d.box, name, place, keys, by)
+}
+
+// DestinationNode is the name and directory of the node whose disk a
+// destination is; empty for others, and the name when that node is gone.
+func (d *Deployer) DestinationNode(dest *database.StorageDestination) (node, dir string) {
+	if dest.Kind != database.DestinationNode {
+		return "", ""
+	}
+	var is nodeDiskSettings
+	_ = json.Unmarshal(dest.Settings, &is)
+	if s, err := d.serverOf(dest); err == nil {
+		node = s.Name
+	}
+	return node, is.Path
+}
+
+// RemoveDestination forgets a destination that nothing goes to any more. What
+// it has stays there.
+func (d *Deployer) RemoveDestination(dest *database.StorageDestination) error {
+	d.pruning.Lock()
+	defer d.pruning.Unlock()
+	return d.db.RemoveStorageDestination(dest)
+}

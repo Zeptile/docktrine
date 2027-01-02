@@ -233,6 +233,15 @@ Change one only with the reason in the notes.
     - Trap: Docker copies a container's two outputs separately, so data can arrive before the line that announces it, and then both sides wait. The helper sends data only once it's told to. It hung about every third run, and never in tests without Docker.
     - Not done: Docktrine killed in the middle of a restore leaves volumes half filled, as before; restoring again replaces them. Only tried with Docker in Docker over TCP, not over SSH or with a power cut. `scripts/storage-bed/restore.sh` runs it all in 2 minutes.
 - [ ] **14. Destinations and backups for people.** API, CLI, MCP and UI: destinations, where each app's backups are, how old the newest restorable one is, a plain warning when no copy is off the node, and alerts when a backup fails or is late.
+  - **Not done: the screens wait for the user.** They haven't answered the three questions in [the storage screens](blob-storage-screens.md#to-look-at-before-step-14), nor said that the prototype is good (its pull request was merged by the run). Write their answers there, build the screens, then tick this.
+  - **Notes (step 14, all but the screens):**
+    - Done: API (`handlers/storage.go`), CLI (`docktrine storage`, `docktrine backups`), MCP, alerts, permissions `storage.view` and `storage.manage`, docs. `deploy/backupstate.go` works out what is said of an app's backups, for every surface: the screens should show its `state` and `warnings`, not work them out again.
+    - New, as "late" means nothing without it: a backup every day, per app and off by default (`deploy/backupdaily.go`), as in the prototype.
+    - For the screens: `GET /storage/destinations`, `GET /storage/backups`, and `state` and `destinations` in an app's list of backups. `own-node` is the app's own node everywhere, so no destination can have that name. Times are UTC.
+    - Differs from the prototype: a node's disk can't be changed, only removed and added again; a folder that is added again isn't found again; no size of what Docktrine doesn't know, no free space of a node's disk, and no "If you lose…" from the server yet (question 2).
+    - A stack from Git is only in the overview once it has a backup: its volumes aren't known before.
+    - Step 17: `destinationKeyNote` tells people to copy `data/` elsewhere. Change it when the kit holds the key.
+    - Trap: new routes that take URLs or keys go under `lb.OwnContentPaths`, or Docktrine's own firewall refuses them.
 
 ## Docktrine's own database
 

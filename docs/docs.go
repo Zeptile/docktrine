@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\ndocktrine-update or second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the\nfirewall refuses what looks like an app's own requests) to see its route, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed, backup-late and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\ndocktrine-update or second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -533,7 +533,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups": {
             "get": {
-                "description": "Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. Backups outlive a destroyed environment, so this works for one that no longer exists.",
+                "description": "Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. state says how they are doing as a whole, as in /storage/backups (null when there is neither an environment nor a backup), and destinations names the places that they can go to. Backups outlive a destroyed environment, so this works for one that no longer exists.",
                 "produces": [
                     "application/json"
                 ],
@@ -603,6 +603,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/apps/{app}/{env}/backups/places": {
+            "put": {
+                "description": "places: each new backup goes to all of these instead of where everyone's go; an empty list follows everyone's again. destination is a destination's name, or own-node for the app's own node. daily_at: also back up every day at this time (15:04 in UTC), which stops the app meanwhile; empty for only before deploys. What's left out stays. Answers with how its backups are doing then.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backups"
+                ],
+                "summary": "Set where and when an app is backed up",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Where and when",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BackupPlacesBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.BackupState"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/apps/{app}/{env}/backups/{id}": {
             "delete": {
                 "description": "Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does. Of a node that was removed from Docktrine, the files stay.",
@@ -646,7 +698,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups/{id}/restore": {
             "post": {
-                "description": "Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. With redeploy the environment moves there; without, only the data does.",
+                "description": "Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. from names one place to take it from: a destination, or own-node for the node it was taken on. With redeploy the environment moves there; without, only the data does.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8983,6 +9035,225 @@ const docTemplate = `{
                 }
             }
         },
+        "/storage/backups": {
+            "get": {
+                "description": "For each environment that has backups or a volume: where its backups are, the newest that can be restored, the newest that still can when its node is lost (newest_off_node), and what is wrong, in sentences (warnings). state is the worst of it: failed, late (the daily one wasn't taken), none, only-on-node (no copy off its node), running or ok; destroyed for an environment that is gone. A stack from Git is only here once it has a backup or a daily time, and previews aren't. Only the environments you can see. places is where backups go unless an app says otherwise.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "How every app's backups are doing",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/storage/backups/places": {
+            "put": {
+                "description": "Where each new backup goes, unless its app says otherwise: to all of these. destination is a destination's name, or own-node for each app's own node. keep and keep_days are how many stay there (0: as many as the app says) and for how many days all do. What is in other places already stays.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Set where backups go",
+                "parameters": [
+                    {
+                        "description": "The places",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BackupPlacesBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/storage/destinations": {
+            "get": {
+                "description": "The places besides each app's own node where backups are kept: whether each works and when it was tried, what it can do, what goes there, and how many backups it has (only_here: that are in no other place). places is where backups go unless an app says otherwise; own-node is each app's own node. Keys are never returned.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "List the destinations of backups",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "Add outside S3 (kind s3), or a node's disk (kind node), which also takes servers.manage on that node. It's tried first, by writing, reading and deleting a small object; when that fails nothing is saved. Nothing goes there yet: set that with /storage/backups/places, or for one app.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Add a destination for backups",
+                "parameters": [
+                    {
+                        "description": "The destination",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DestinationBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.Destination"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/storage/destinations/{name}": {
+            "delete": {
+                "description": "Forget a destination and its keys. What is stored there stays, and can't be restored with Docktrine any more: backups that are in no other place (only_here) leave the lists. Refused while backups go there.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Remove a destination",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Destination",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Change the keys of outside S3, or where its bucket is now. What's left out stays. Another address needs both keys again. It's tried first, and when it has backups, they have to be in the new place already: otherwise nothing is saved. A node's disk can't be changed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Change a destination",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Destination",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DestinationBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.Destination"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/storage/destinations/{name}/check": {
+            "post": {
+                "description": "Write, read and delete a small object there, and answer with the destination as it is then: state ok, or failing with why in message. Docktrine does this once a day, and every 10 minutes while one fails.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "storage"
+                ],
+                "summary": "Try a destination now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Destination",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.Destination"
+                        }
+                    }
+                }
+            }
+        },
         "/system/notice": {
             "get": {
                 "description": "For everyone signed in: whether an update is about to stop Docktrine for a few minutes, and when.",
@@ -9746,6 +10017,8 @@ const docTemplate = `{
                 "registry.pull",
                 "registry.push",
                 "registry.delete",
+                "storage.view",
+                "storage.manage",
                 "users.manage",
                 "keys.manage",
                 "audit.view",
@@ -9781,6 +10054,8 @@ const docTemplate = `{
                 "RegistryPull",
                 "RegistryPush",
                 "RegistryDelete",
+                "StorageView",
+                "StorageManage",
                 "UsersManage",
                 "KeysManage",
                 "AuditView",
@@ -10229,6 +10504,23 @@ const docTemplate = `{
                 },
                 "size": {
                     "description": "Bytes in the volume, and in its archive",
+                    "type": "integer"
+                }
+            }
+        },
+        "database.BackupPlace": {
+            "type": "object",
+            "properties": {
+                "destination": {
+                    "description": "The destination's uid; empty for the app's own node",
+                    "type": "string"
+                },
+                "keep": {
+                    "description": "Always keep this many. 0: as many as the environment says",
+                    "type": "integer"
+                },
+                "keep_days": {
+                    "description": "Also keep all from this many days",
                     "type": "integer"
                 }
             }
@@ -11877,6 +12169,130 @@ const docTemplate = `{
                 },
                 "weight": {
                     "type": "integer"
+                }
+            }
+        },
+        "deploy.BackupMoment": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "places": {
+                    "description": "Where from, as in BackupPlaceState",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "size": {
+                    "description": "Bytes of its archives",
+                    "type": "integer"
+                }
+            }
+        },
+        "deploy.BackupPlaceState": {
+            "type": "object",
+            "properties": {
+                "keep": {
+                    "type": "integer"
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "newest": {
+                    "description": "The newest there that is good",
+                    "type": "string"
+                },
+                "node": {
+                    "description": "The node it's on, for own-node and a node's disk",
+                    "type": "string"
+                },
+                "off_node": {
+                    "description": "It's still there when the environment's node is lost",
+                    "type": "boolean"
+                },
+                "place": {
+                    "description": "A destination's name, or own-node for the node a backup was taken on",
+                    "type": "string"
+                },
+                "status": {
+                    "description": "Of the newest one there: running, succeeded or failed; empty if there\nis none",
+                    "type": "string"
+                },
+                "unreachable": {
+                    "description": "Why nothing there can be restored now",
+                    "type": "string"
+                },
+                "wanted": {
+                    "description": "New ones go there, and how many are kept. Without a number it's as many\nas the environment says",
+                    "type": "boolean"
+                }
+            }
+        },
+        "deploy.BackupState": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "count": {
+                    "description": "Those that can be restored",
+                    "type": "integer"
+                },
+                "daily_at": {
+                    "description": "Every day at this time, 15:04 in UTC; empty for only before deploys",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "late": {
+                    "description": "The daily backup wasn't taken",
+                    "type": "boolean"
+                },
+                "newest": {
+                    "description": "The newest that can be restored, and the newest that still can if its\nnode is lost",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/deploy.BackupMoment"
+                        }
+                    ]
+                },
+                "newest_off_node": {
+                    "$ref": "#/definitions/deploy.BackupMoment"
+                },
+                "node": {
+                    "description": "Where it runs, or ran",
+                    "type": "string"
+                },
+                "own_places": {
+                    "description": "It has places of its own, instead of everyone's",
+                    "type": "boolean"
+                },
+                "places": {
+                    "description": "Where new ones go, and where there are any",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.BackupPlaceState"
+                    }
+                },
+                "state": {
+                    "description": "One of failed, late, none, only-on-node, running, ok and destroyed",
+                    "type": "string"
+                },
+                "warnings": {
+                    "description": "What is wrong, in sentences, the worst first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -13705,6 +14121,21 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.BackupPlacesBody": {
+            "type": "object",
+            "properties": {
+                "daily_at": {
+                    "description": "An environment's only: every day at this time, 15:04 in UTC; empty for\nonly before deploys",
+                    "type": "string"
+                },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.BackupPlace"
+                    }
+                }
+            }
+        },
         "handlers.BanList": {
             "type": "object",
             "properties": {
@@ -14554,6 +14985,129 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/managed.TargetStatus"
                     }
+                }
+            }
+        },
+        "handlers.Destination": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Of outside S3",
+                    "type": "string"
+                },
+                "apps": {
+                    "description": "Environments that say so themselves, as app/env",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "backups": {
+                    "description": "Backups that can be restored from there, and how many of those are in\nno other place",
+                    "type": "integer"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "bytes": {
+                    "description": "Bytes of those",
+                    "type": "integer"
+                },
+                "checked_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "default": {
+                    "description": "Everyone's backups go there, unless an app says otherwise",
+                    "type": "boolean"
+                },
+                "folder": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "s3 or node",
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node": {
+                    "description": "Of a node's disk",
+                    "type": "string"
+                },
+                "only_here": {
+                    "type": "integer"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "private_ca": {
+                    "type": "boolean"
+                },
+                "provides": {
+                    "description": "What trying it has shown",
+                    "type": "object"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "checking, ok, or failing: then message says why, and nothing there can\nbe restored",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DestinationBody": {
+            "type": "object",
+            "properties": {
+                "access_key": {
+                    "description": "Changed together, and never returned",
+                    "type": "string"
+                },
+                "address": {
+                    "description": "https://s3.example.com, without the bucket",
+                    "type": "string"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "ca_cert": {
+                    "description": "PEM, for storage with a private certificate; empty for the public ones",
+                    "type": "string"
+                },
+                "folder": {
+                    "description": "docktrine when left out",
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "Add only: s3 (the default) or node",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "Add only",
+                    "type": "string"
+                },
+                "node": {
+                    "description": "The node whose disk it is, and a directory there. Without one it's\n/var/lib/docktrine/storage, which is made; another has to exist",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "region": {
+                    "description": "us-east-1 when left out",
+                    "type": "string"
+                },
+                "secret_key": {
+                    "type": "string"
                 }
             }
         },

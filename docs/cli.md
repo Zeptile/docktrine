@@ -169,6 +169,14 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. `--quarantined` also destroys one in quarantine, which is refused otherwise. |
+| `backups <env>` | An app's [backups](operations.md#keeping-backups-elsewhere): in which places, the newest that can be restored, and what is wrong. `--json`. |
+| `backups create <env>` | Back it up now, and wait until it's in every place. The app stops meanwhile. `--detach`. Needs `backups.manage`, as do the next three. |
+| `backups places <env>` | Where its new backups go: `--to own-node --to offsite=10,30d` (the last 10, and all from 30 days), or `--follow` for where everyone's go. `--daily 03:00` (in your time) also takes one [every day](operations.md#every-day), `off` stops that. |
+| `backups restore <env> <id>` | Replace its data with the backup's, and deploy what ran then. `--node n2` [on another node](operations.md#restoring-on-another-node), `--from offsite` from that place only, `--data-only` without deploying. Asks first; `-y` doesn't. |
+| `backups delete <env> <id>` | Delete it from every place. Asks first; `-y` doesn't. |
+| `storage backups` | How every app's backups are doing. `--json`. |
+| `storage destinations` | The [places besides the apps' own nodes](operations.md#keeping-backups-elsewhere): `add <name> --address https://s3.example.com --bucket backups --access-key AKIA...` asks for the secret key (`--secret-key-file -` pipes it in), `add <name> --node n2` uses a node's disk, `set` changes the keys or the address, `test`, `remove`. Needs `storage.view`, or `storage.manage` to change them. |
+| `storage send --to <place>...` | Where every app's new backups go, unless it says otherwise. Needs `storage.manage`. |
 | `quarantine <app> <env>` | Cut an app off and keep it as it is to look at: routes stop, containers are paused and leave every network. `--reason`, `-y`. Needs `containers.control`. See [Quarantine](containers.md#quarantine). |
 | `quarantine show <app> <env>` | What was done on each node, and what the app could read, to rotate. `--json`. |
 | `quarantine lift <app> <env>` | End it: `--deploy` deploys it again from its image, `--resume` lets the same containers go on. Asks for [approval](access.md#approving-what-a-key-does). |

@@ -46,7 +46,8 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `key-expiry` | An API key [expires](access.md#expiry-and-allowed-addresses) within 7 days, or has. Resolves when it's renewed or revoked | warning |
 | `key-no-owner` | An API key has [no owner](access.md#keys-without-an-owner) though there are users, so it can do everything. Resolves when it's assigned or revoked | warning |
 | `sign-in-failures` | 5 wrong passwords or codes, signing in or [confirming](access.md#confirming-that-its-you), from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
-| `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
+| `backup-failed` | An environment's latest backup failed, or isn't in [every place](operations.md#keeping-backups-elsewhere) it should be in. Resolves when one is | warning |
+| `backup-late` | An environment's [daily backup](operations.md#every-day) wasn't taken within 2 hours. Resolves with the next one | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
 | `waf-suggestion` | A route in `block` refuses what looks like [the app's own requests](firewall.md#the-alert). One alert for each route. Resolves when the exclusions are deployed or the suggestions put away | warning |
 | `node-security` | A [check](containers.md#checking-a-nodes-security) of a node, or of the machine Docktrine runs on, found something serious: a known way out of a container in its Docker or runc, no seccomp filter, Docktrine's port open to everyone, or, critical, Docker's API open to the network. One alert for each. Checked every hour; stays while a node can't be asked | warning or critical |
@@ -73,7 +74,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 - A node on the private network that goes down can raise both
   `node-unreachable` and `network-member`.
 - Only admins see these in Docktrine, except `key-expiry` (the key's owner, and
-  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` and `container-looser` (whoever sees the environment), those that begin with `database-` (`databases.view` on it), `waf-suggestion` (whoever sees the route), `node-unreachable` (`servers.view` on the node) and `node-security` (`servers.manage` on it).
+  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed`, `backup-late` and `container-looser` (whoever sees the environment), those that begin with `database-` (`databases.view` on it), `waf-suggestion` (whoever sees the route), `node-unreachable` (`servers.view` on the node) and `node-security` (`servers.manage` on it).
 
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.

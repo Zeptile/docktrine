@@ -234,7 +234,7 @@ meaning, so an older release can still read them.
 | `storage_bucket_keys` | `bucket_id`, `name`, `rights` (read, write), `access_key`, `secret` (encrypted), `app`, `environment` and `secret_prefix` (when it is a link's), `state` |
 | `registry_blobs` (changed) | gains `unused_since`, nullable |
 | `backups` (changed) | gains `stopped`: the containers a running backup stopped |
-| `environments` (changed) | gains `backup_places` (JSON: where its backups go and how many are kept, if not where everyone's do), and `sqlite` (JSON: the files and what happens when the node is lost) |
+| `environments` (changed) | gains `backup_places` (JSON: where its backups go and how many are kept, if not where everyone's do), `backup_daily_at` (15:04 in UTC, or empty) with `backup_daily_since`, and `sqlite` (JSON: the files and what happens when the node is lost) |
 | `network_members` (changed) | gains `gateway_key` (the public key of the gateway it trusts, as far as Docktrine knows) |
 
 `docktrine_meta` gains `install_uid`, `copy_counter` (number and `uid`) and
@@ -640,6 +640,17 @@ about 5 seconds. The docs and the setting say so. Other apps stay on
 - **How many are kept** is counted in each place by itself: the newest `keep`, and all
   from the last `keep_days`. Without either, as many as the environment says. The
   newest good one in each place stays.
+- **Every day, only when asked for,** per app: it stops the app. It starts within 2
+  hours of its time or not at all that day, one app after the other on each node.
+  Any backup since then counts, also one that failed. After the 2 hours it's late.
+- **What can be restored** (`internal/deploy/backupstate.go`) leaves out destinations
+  that fail and nodes that don't answer. Destinations are tried every day, and those
+  that fail every 10 minutes.
+- **A destination is removed only when nothing goes there.** Its objects stay, and
+  its copies are forgotten. Adding the same folder again doesn't find them: reading
+  the lists back in is for the rebuild of the gateway.
+- **Changing one** to another address, bucket or folder takes the newest copy's `list`
+  being there, and another address takes both keys again.
 - `list` is written last, then the row becomes `succeeded`. A copy without a
   `list` is never offered.
 

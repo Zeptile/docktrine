@@ -342,3 +342,17 @@ func volumeKeepsData(item *yaml.Node) string {
 	}
 	return fmt.Sprintf("a named volume %s", source)
 }
+
+// NamedVolumes says whether an app has data that backups would hold: a named
+// volume. A stack from Git isn't read, so for that it's false.
+func (s *Spec) NamedVolumes() bool {
+	for _, v := range s.Volumes {
+		if source, _, ok := strings.Cut(v, ":"); ok && source != "" && !strings.ContainsAny(source[:1], "/.~") {
+			return true
+		}
+	}
+	var file struct {
+		Volumes map[string]any `yaml:"volumes"`
+	}
+	return s.Compose != "" && yaml.Unmarshal([]byte(s.Compose), &file) == nil && len(file.Volumes) > 0
+}

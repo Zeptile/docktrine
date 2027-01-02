@@ -156,7 +156,7 @@ func (d *Deployer) BackupAndVerify(ctx context.Context, env *database.Environmen
 
 	// Read back: each archive decompresses whole and lists as a tarball
 	// A backup that is only elsewhere is fetched for that
-	_, done, err := d.fetchBackup(ctx, cli, server, b, log)
+	_, done, err := d.fetchBackup(ctx, cli, server, b, "", log)
 	if err != nil {
 		return nil, fmt.Errorf("checking: %w", err)
 	}

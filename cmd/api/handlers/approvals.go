@@ -259,6 +259,31 @@ func (h *Handler) approvalTitle(a *database.Approval) string {
 			return "Turn off the alert channel " + name
 		}
 		return "Change the alert channel " + name
+	case "storage.destination_add":
+		var b DestinationBody
+		read(&b)
+		if gone {
+			return "Add a destination for backups"
+		}
+		if b.Kind == database.DestinationNode {
+			return "Add the destination " + b.Name + ", on the disk of " + b.Node
+		}
+		where := ""
+		if b.Address != nil {
+			where = ", at " + *b.Address
+		}
+		return "Add the destination " + b.Name + where
+	case "storage.destination_update":
+		return "Change the destination " + part(3)
+	case "storage.destination_remove":
+		return "Remove the destination " + part(3) + ". Backups that are only there can't be restored any more"
+	case "storage.backup_places":
+		var b BackupPlacesBody
+		read(&b)
+		if gone || b.Places == nil {
+			return "Change where backups go"
+		}
+		return "Send every app's backups to " + strings.Join(placeNames(*b.Places), ", ")
 	case "alert.heartbeat_set":
 		return "Change the heartbeat"
 	case "alert.heartbeat_off":

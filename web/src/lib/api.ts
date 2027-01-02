@@ -2527,6 +2527,7 @@ export type Permission =
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "alerts.manage" | "docktrine.update"
+  | "storage.view" | "storage.manage"
   | "routes.view" | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host

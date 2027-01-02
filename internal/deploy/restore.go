@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/storage/destinations"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/volume"
@@ -22,6 +23,9 @@ type RestoreOptions struct {
 	// The node to restore it on; empty for where the environment is now, or
 	// was (RestoreNode)
 	Node string
+	// Only from this place: a destination's name, or destinations.OwnNode for
+	// the node that it was taken on. Empty for the first that has it
+	From string
 	// Deploy what ran when it was taken again, so the code matches the data
 	Redeploy  bool
 	CreatedBy string
@@ -99,6 +103,26 @@ func checkRestorable(b *database.Backup) error {
 	return nil
 }
 
+// checkFrom refuses a place that doesn't have the backup.
+func (d *Deployer) checkFrom(b *database.Backup, from string) error {
+	if from == "" || from == destinations.OwnNode && b.Status == database.BackupSucceeded {
+		return nil
+	}
+	copies, err := d.db.CopiesOfBackup(b.ID)
+	if err != nil {
+		return err
+	}
+	for _, c := range copies {
+		if c.Destination == from && c.Status == database.CopySucceeded {
+			return nil
+		}
+	}
+	if from == destinations.OwnNode {
+		from = b.Server
+	}
+	return fmt.Errorf("backup #%d isn't in %s", b.ID, from)
+}
+
 // Restore replaces an environment's volumes, and its stack directory, with
 // a backup's. Its containers are stopped first. With Redeploy, the
 // deployment that ran when the backup was taken is deployed again, so the
@@ -113,6 +137,9 @@ func (d *Deployer) Restore(b *database.Backup, o RestoreOptions) (*RestoreResult
 	}
 	if o.Redeploy && b.Spec == nil {
 		return nil, fmt.Errorf("backup #%d doesn't record what ran when it was taken, so it can only be restored without redeploying", b.ID)
+	}
+	if err := d.checkFrom(b, o.From); err != nil {
+		return nil, err
 	}
 	server, err := d.RestoreNode(b, o.Node)
 	if err != nil {
@@ -200,7 +227,7 @@ func (d *Deployer) Restore(b *database.Backup, o RestoreOptions) (*RestoreResult
 		}
 	}
 	// Everything is there and was read whole before the app stops
-	archives, done, err := d.fetchBackup(ctx, cli, server, b, log)
+	archives, done, err := d.fetchBackup(ctx, cli, server, b, o.From, log)
 	if err != nil {
 		return nil, err
 	}

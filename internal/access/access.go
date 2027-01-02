@@ -52,6 +52,10 @@ const (
 	RegistryPush   Permission = "registry.push"
 	RegistryDelete Permission = "registry.delete"
 
+	// The places that backups of every app go to, and what goes where
+	StorageView   Permission = "storage.view"
+	StorageManage Permission = "storage.manage"
+
 	UsersManage     Permission = "users.manage"
 	KeysManage      Permission = "keys.manage"
 	AuditView       Permission = "audit.view"
@@ -129,6 +133,9 @@ var Catalog = []Info{
 	{NetworkView, "Network", "View the network", "See the private WireGuard network: its members, their addresses, status, last handshake and endpoint", true, ""},
 	{NetworkManage, "Network", "Manage the network", "Turn the private WireGuard network on and off, move nodes onto it and off it, rotate keys", true, ""},
 
+	{StorageView, "Storage", "View destinations", "See the places that backups are kept in besides the apps' own nodes: their addresses and buckets, whether they work and what goes there. Without it, people see the names of those that their own apps use", true, ""},
+	{StorageManage, "Storage", "Manage destinations", "Add, change and remove places for backups, and choose where every app's backups go. A node's disk also takes managing that node", true, ""},
+
 	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
 	{KeysManage, "Administration", "Manage all API keys", "See, renew, limit and revoke every user's API keys, and set how long new ones last", true, ""},
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
@@ -158,7 +165,8 @@ func GlobalOnly(p Permission) bool {
 // implied are the permissions that come with another. routes.view was split
 // from routes.manage, and roles saved before that only have the latter.
 var implied = map[Permission][]Permission{
-	RoutesManage: {RoutesView},
+	RoutesManage:  {RoutesView},
+	StorageManage: {StorageView},
 }
 
 // Expand adds the permissions that come with the ones given, so a role

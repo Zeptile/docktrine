@@ -217,3 +217,63 @@ func TestCheck(t *testing.T) {
 		t.Errorf("recorded %+v", got)
 	}
 }
+
+func TestChangeS3(t *testing.T) {
+	db, box, _ := setUp(t)
+	f, other := storagetest.NewSecureS3(t), storagetest.NewSecureS3(t)
+	d, err := AddS3(t.Context(), db, box, "offsite", f.Place("one"), f.Keys, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(box, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const kept = "x/backups/y/list"
+	if err := s.Put(t.Context(), kept, 5, strings.NewReader("hello")); err != nil {
+		t.Fatal(err)
+	}
+	p := func(s string) *string { return &s }
+	same := func(what string, err error, want string) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want %q", what, err, want)
+		}
+		now, err := db.GetStorageDestination("offsite")
+		if err != nil || !bytes.Equal(now.Credentials, d.Credentials) || string(now.Settings) != string(d.Settings) {
+			t.Errorf("%s: it was saved", what)
+		}
+	}
+	try := func(to S3Change) error {
+		_, err := ChangeS3(t.Context(), db, box, d, to, kept)
+		return err
+	}
+	there := other.Place("one")
+	same("another server with the old keys", try(S3Change{Endpoint: &there.Endpoint, CACert: &there.CACert}), "needs its access key and secret key")
+	same("half a key", try(S3Change{AccessKey: p("a")}), "changed together")
+	same("a wrong key", try(S3Change{AccessKey: &f.Keys.AccessKey, SecretKey: p("wrong")}), "")
+	same("a folder without what was kept", try(S3Change{Prefix: p("two")}), "what offsite has isn't there")
+	same("another server without it", try(S3Change{Endpoint: &there.Endpoint, CACert: &there.CACert, AccessKey: &other.Keys.AccessKey, SecretKey: &other.Keys.SecretKey}), "isn't there")
+	if _, err := ChangeS3(t.Context(), db, box, &database.StorageDestination{Name: "disk", Kind: database.DestinationNode}, S3Change{}, ""); err == nil {
+		t.Error("a node's disk was changed")
+	}
+
+	changed, err := ChangeS3(t.Context(), db, box, d, S3Change{AccessKey: &f.Keys.AccessKey, SecretKey: &f.Keys.SecretKey}, kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone who read it before that is told
+	if _, err := ChangeS3(t.Context(), db, box, d, S3Change{}, kept); !errors.Is(err, database.ErrDestinationChanged) {
+		t.Errorf("changed twice: %v", err)
+	}
+	if bytes.Equal(changed.Credentials, d.Credentials) {
+		t.Error("the keys weren't saved")
+	}
+	d = changed
+	if _, err := ChangeS3(t.Context(), db, box, d, S3Change{Prefix: p("two")}, ""); err != nil {
+		t.Errorf("an empty one to another folder: %v", err)
+	}
+	if err := CheckName(OwnNode); err == nil {
+		t.Error("a destination can be called own-node")
+	}
+}

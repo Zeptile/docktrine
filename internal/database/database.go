@@ -241,6 +241,9 @@ func (db *DB) migrate() error {
 		// Backups in destinations: where an environment's go (JSON, NULL as
 		// everyone's), and what a running one has stopped
 		{"environments", "backup_places", "TEXT"},
+		// Every day at this time (UTC), and since when that is so
+		{"environments", "backup_daily_at", "TEXT NOT NULL DEFAULT ''"},
+		{"environments", "backup_daily_since", "DATETIME"},
 		{"backups", "stopped", "TEXT NOT NULL DEFAULT ''"},
 		// Unreleased databases made before step 5 of the load balancer
 		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},

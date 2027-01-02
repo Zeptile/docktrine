@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -31,7 +32,7 @@ func (h *Handler) backupParam(c *fiber.Ctx) (*database.Backup, error) {
 
 // ListBackups godoc
 // @Summary List an environment's backups
-// @Description Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. Backups outlive a destroyed environment, so this works for one that no longer exists.
+// @Description Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. state says how they are doing as a whole, as in /storage/backups (null when there is neither an environment nor a backup), and destinations names the places that they can go to. Backups outlive a destroyed environment, so this works for one that no longer exists.
 // @Tags backups
 // @Produce json
 // @Param app path string true "App name"
@@ -64,11 +65,21 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 			backups[i].Spec = redactSpec(backups[i].Spec)
 		}
 	}
+	state, err := h.deployer.BackupState(app, env, time.Now())
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	names, err := h.destinationNames()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	return c.JSON(fiber.Map{
-		"backups": backups,
-		"dir":     deploy.BackupsDir() + "/" + app + "-" + env,
-		"keep":    deploy.DefaultBackupsKept(),
-		"busy":    h.deployer.Busy(app, env),
+		"state":        state,
+		"destinations": names,
+		"backups":      backups,
+		"dir":          deploy.BackupsDir() + "/" + app + "-" + env,
+		"keep":         deploy.DefaultBackupsKept(),
+		"busy":         h.deployer.Busy(app, env),
 	})
 }
 
@@ -97,7 +108,7 @@ func (h *Handler) CreateBackup(c *fiber.Ctx) error {
 
 // RestoreBackup godoc
 // @Summary Restore a backup
-// @Description Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. With redeploy the environment moves there; without, only the data does.
+// @Description Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. from names one place to take it from: a destination, or own-node for the node it was taken on. With redeploy the environment moves there; without, only the data does.
 // @Tags backups
 // @Accept json
 // @Produce json
@@ -116,6 +127,8 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 		Redeploy bool `json:"redeploy"`
 		// Empty for where the environment is
 		Node string `json:"node"`
+		// Empty for the first place that has it
+		From string `json:"from"`
 	}
 	if len(c.Body()) > 0 {
 		if err := c.BodyParser(&body); err != nil {
@@ -131,6 +144,9 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 	// The route looked at the node that the environment is on
 	if !p.Can(access.BackupsManage, target) {
 		return forbidden(c, access.BackupsManage, target)
+	}
+	if body.From != "" {
+		middleware.AuditDetail(c, "from", body.From)
 	}
 	if body.Node != "" {
 		middleware.AuditDetail(c, "node", server.Name)
@@ -154,7 +170,7 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 	}
 	res, err := h.deployer.Restore(b, deploy.RestoreOptions{
 		// By name, so that it's the one that was just looked at
-		Node: server.Name, Redeploy: body.Redeploy, CreatedBy: createdBy(c), HostAccess: hostAccess, Pull: h.pullAccess(p, b.App, b.Environment),
+		Node: server.Name, From: body.From, Redeploy: body.Redeploy, CreatedBy: createdBy(c), HostAccess: hostAccess, Pull: h.pullAccess(p, b.App, b.Environment),
 	})
 	if errors.Is(err, deploy.ErrHostAccess) || errors.Is(err, deploy.ErrImageAccess) {
 		return deployRefused(c, err)

@@ -15,7 +15,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `apps.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), open the private services and [private hostnames](manifest.md#private-hostnames) of these environments |
 | `apps.destroy` | Remove an environment, its containers and routes |
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
-| `backups.manage` | Take, restore and delete backups |
+| `backups.manage` | Take, restore and delete backups, and set where and when an app is backed up |
 | `databases.view` | See managed databases, how they are, their slowest queries without the values, and what was done to them |
 | `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, keep them in S3, restore them into a new database, import into them, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link. Importing the database in an app's stack needs `containers.shell` on the app, since it reads all that is in it |
 | `databases.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), reach managed databases. Signing in takes a [user](databases.md#users-and-settings) too |
@@ -41,6 +41,8 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
 | `alerts.manage` | Set the [heartbeat](alerts.md#heartbeat), and add, change, test and remove [alert channels](alerts.md#channels), which can be told about every app, route and node |
+| `storage.view` | See the [destinations](operations.md#keeping-backups-elsewhere) of backups: where they are, whether they work and what goes there |
+| `storage.manage` | Add, change and remove destinations, and set where every app's backups go. Another node's disk also takes `servers.manage` on it. Includes `storage.view` |
 | `docktrine.update` | See and [install](../deploy/README.md#automatic-updates) new Docktrine releases |
 
 The ones from `routes.view` down (the load balancer, the network and
