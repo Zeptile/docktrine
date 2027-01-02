@@ -235,7 +235,7 @@ var endpoints = []endpoint{
 	{"POST /api/apps/:app/:env/links/approve", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
 	{"POST /api/apps/:app/:env/links/revoke", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
 	{"DELETE /api/apps/:app/:env/links", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
-	{"GET /api/links", access.AppsView, inside, "yes", "yes", "own", "links one side of which they see; decisions of providers they see"},
+	{"GET /api/links", access.AppsView, inside, "yes", "yes", "own", "links one side of which they see; decisions of providers and links of databases they see"},
 	{"GET /api/apps/:app/:env/secrets", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"PUT /api/apps/:app/:env/secrets", access.SecretsWrite, guard, "no", "yes", "own", ""},
 	{"DELETE /api/apps/:app/:env/secrets/:key", access.SecretsWrite, guard, "no", "yes", "own", ""},

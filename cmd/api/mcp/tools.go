@@ -1395,8 +1395,8 @@ var tools = []tool{
 	// Links to private services: live grants need apps.deploy on the provider
 
 	{
-		Name: "list_links", Title: "List links to private services",
-		Description: `Which apps may connect to which private services. links: each consumer's uses: entry (consumer, provider, both app/environment) with its state: allowed, pending (reason: no_provider, no_service, not_allowed) or revoked; ports, each allowed or not; in_file, whether the provider's docktrine.yaml allows it; decision, the live grant or revocation that applies. decisions: every live grant and revocation of the providers you can see, also those no link uses yet. A consumer reaches a provider at <environment>.<app>.internal. app (and env) keep one app's or environment's, as consumer or provider.`,
+		Name: "list_links", Title: "List links to private services and databases",
+		Description: `Which apps may connect to which private services. links: each consumer's uses: entry (consumer, provider, both app/environment) with its state: allowed, pending (reason: no_provider, no_service, not_allowed) or revoked; ports, each allowed or not; in_file, whether the provider's docktrine.yaml allows it; decision, the live grant or revocation that applies. decisions: every live grant and revocation of the providers you can see, also those no link uses yet. databases: apps' links to the managed databases you can see, with their state. A consumer reaches a provider at <environment>.<app>.internal. app (and env) keep one app's or environment's, as consumer or provider.`,
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"app": str("Only this app's links (optional)"), "env": str("Only this environment's, with app (optional)")},
 		Build: func(a *args) request {

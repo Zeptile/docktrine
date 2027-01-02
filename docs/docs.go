@@ -6581,7 +6581,7 @@ const docTemplate = `{
         },
         "/links": {
             "get": {
-                "description": "A link is a consumer's uses: entry: allowed, pending (with a\nreason) or revoked, port by port. Only links one side of which\nthe caller can view; app and env keep those of one environment,\nas consumer or provider.",
+                "description": "A link is a consumer's uses: entry: allowed, pending (with a\nreason) or revoked, port by port. Only links one side of which\nthe caller can view; app and env keep those of one environment,\nas consumer or provider. databases are apps' links to the\nmanaged databases the caller can view, in any state.",
                 "produces": [
                     "application/json"
                 ],
@@ -14907,6 +14907,13 @@ const docTemplate = `{
         "handlers.LinksView": {
             "type": "object",
             "properties": {
+                "databases": {
+                    "description": "Apps' links to the managed databases the caller can see",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedLink"
+                    }
+                },
                 "decisions": {
                     "description": "The live grants and revocations of the providers the caller can see,\nalso those no declared link uses yet",
                     "type": "array",

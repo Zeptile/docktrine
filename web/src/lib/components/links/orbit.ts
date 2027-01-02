@@ -1,17 +1,19 @@
 // The Links tab's facts and geometry, without any drawing: one app in the
-// centre, those it's linked to around it, everything else further out.
-import type { AppLink, LinkDecision, LinksView } from "../../api";
+// centre, those it's linked to around it, everything else further out. A managed database is a node too:
+// its name alone, which has no slash, where an app's is app/environment.
+import type { AppLink, DatabaseLink, LinkDecision, LinksView } from "../../api";
 import { awaitsApproval, decisionText, pendingReason, ref, unusedDecisions } from "./util.ts";
 
 export type Level = "ok" | "warn" | "bad" | "none";
 
-// A link, or a decision no link uses yet
+// A link, to an app or a managed database, or a decision no link uses yet
 export interface Tie {
   key: string;
   from: string;
   to: string;
   link?: AppLink;
   decision?: LinkDecision;
+  db?: DatabaseLink;
   level: Level;
   word: string;
   note: string;
@@ -33,14 +35,34 @@ export function ties(view: LinksView): Tie[] {
     if (out.some((t) => t.key === key)) continue;
     out.push({ key, from: ref(d.consumer), to: ref(d.provider), decision: d, level: d.revoked ? "bad" : "none", word: d.revoked ? "Revoked" : "Allowed, not used yet", note: decisionText(d), ports: "" });
   }
+  for (const l of view.databases) {
+    const look = databaseLooks[l.state];
+    if (look) out.push({ key: `${ref(l)}>${l.database}`, from: ref(l), to: l.database, db: l, level: look[0], word: look[1], note: look[2], ports: "" });
+  }
   return out;
 }
+
+// Unlinked ones aren't shown: only their data is left, on the database's page
+const databaseLooks: Record<DatabaseLink["state"], [Level, string, string] | null> = {
+  pending: ["warn", "Pending", "A deploy asked for it"],
+  approved: ["none", "Allowed for previews", "Each preview gets its own when it's deployed"],
+  linking: ["warn", "Linking", ""],
+  linked: ["ok", "Linked", ""],
+  unlinking: ["warn", "Unlinking", ""],
+  unlinked: null,
+};
+
+export const isDatabase = (node: string) => !node.includes("/");
+// Someone has to approve it
+export const waits = (t: Tie) => t.db?.state === "pending" || (!!t.link && awaitsApproval(t.link));
+// Whether connections get through
+export const isOpen = (t: Tie) => t.level === "ok";
 
 export const appsOf = (ts: Tie[]) => [...new Set(ts.flatMap((t) => [t.from, t.to]))].sort((a, b) => a.localeCompare(b));
 
 // Where to start: what waits for approval, or else the app with most links
 export function start(ts: Tie[]): string {
-  const asks = ts.find((t) => t.link && awaitsApproval(t.link));
+  const asks = ts.find(waits);
   if (asks) return asks.to;
   const count = (a: string) => ts.filter((t) => t.from === a || t.to === a).length;
   return appsOf(ts).sort((a, b) => count(b) - count(a))[0] ?? "";
@@ -55,13 +77,13 @@ export interface Place {
   // Which side of the disc its name is on: away from the lines
   name: "above" | "below";
 }
-export interface Path { tie: Tie; near: boolean; d: string; x: number; y: number }
+export interface Path { tie: Tie; d: string; x: number; y: number }
 export interface Orbit {
   height: number;
   cx: number;
   cy: number;
-  // The rings drawn behind, [rx, ry]; none on phones
-  rings: [number, number][];
+  // The far apps' ring, [rx, ry]. None goes through the gears
+  ring?: [number, number];
   places: Record<string, Place>;
   paths: Path[];
   // Apps with no room in the picture
@@ -69,7 +91,7 @@ export interface Orbit {
 }
 
 export const NARROW = 620;
-// Wide enough for the far ring's names beside the near ring's
+// Wide enough for the far ring's names beside the near ones'
 export const FAR = 940;
 const STEP = 90, FAR_STEP = 62;
 
@@ -81,7 +103,7 @@ export function layoutOrbit(width: number, me: string, ts: Tie[]): Orbit {
   const next = new Set(ts.filter((t) => [...into, ...out].some((a) => t.from === a || t.to === a)).flatMap((t) => [t.from, t.to]));
   const rest = appsOf(ts).filter((a) => a !== me && !into.includes(a) && !out.includes(a)).sort((a, b) => Number(next.has(b)) - Number(next.has(a)) || a.localeCompare(b));
   const places: Record<string, Place> = {};
-  let height: number, cx = width / 2, cy: number, rings: [number, number][] = [], more = rest;
+  let height: number, cx = width / 2, cy: number, ring: [number, number] | undefined, more = rest;
 
   if (width < NARROW) {
     // Rows of three: those that open it above, those it opens below
@@ -101,7 +123,6 @@ export function layoutOrbit(width: number, me: string, ts: Tie[]): Orbit {
     height = Math.max(430, tallest * STEP + 40);
     cy = height / 2;
     const rx = width * 0.25, ry = height / 2 - 55;
-    rings = [[rx, ry]];
     // Even steps down the ring, so names never touch however many there are
     const side = (ids: string[], sign: number, a: number, b: number, step: number, r: number, ring: Place["ring"]) => ids.forEach((id, i) => {
       const dy = (i - (ids.length - 1) / 2) * step;
@@ -114,7 +135,7 @@ export function layoutOrbit(width: number, me: string, ts: Tie[]): Orbit {
     if (width >= FAR) {
       const room = Math.floor((height - 40) / FAR_STEP), shown = rest.slice(0, room * 2), half = Math.ceil(shown.length / 2);
       const frx = width / 2 - 72, fry = height * 0.75;
-      if (shown.length) rings.push([frx, fry]);
+      if (shown.length) ring = [frx, fry];
       const far = (n: number) => (n > 1 ? Math.min(150, Math.max(FAR_STEP, (height - 90) / (n - 1))) : FAR_STEP);
       side(shown.slice(0, half), -1, frx, fry, far(half), 9, "far");
       side(shown.slice(half), 1, frx, fry, far(shown.length - half), 9, "far");
@@ -122,7 +143,7 @@ export function layoutOrbit(width: number, me: string, ts: Tie[]): Orbit {
     }
   }
 
-  const paths = ts.filter((t) => places[t.from] && places[t.to] && t.from !== t.to).map((tie): Path => {
+  const paths = near.filter((t) => places[t.from] && places[t.to] && t.from !== t.to).map((tie): Path => {
     const a = places[tie.from], b = places[tie.to], far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const ux = (b.x - a.x) / far, uy = (b.y - a.y) / far;
     // Two apps that open each other: a line each, side by side
@@ -134,9 +155,9 @@ export function layoutOrbit(width: number, me: string, ts: Tie[]): Orbit {
     const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
     const t = width < NARROW ? (tie.to === me ? Math.min(0.5, 22 / len) : 1 - Math.min(0.5, 22 / len)) : 0.5;
     const n = (v: number) => Math.round(v * 10) / 10;
-    return { tie, near: near.includes(tie), d: `M${n(p.x)} ${n(p.y)}L${n(q.x)} ${n(q.y)}`, x: n(p.x + (q.x - p.x) * t), y: n(p.y + (q.y - p.y) * t) };
+    return { tie, d: `M${n(p.x)} ${n(p.y)}L${n(q.x)} ${n(q.y)}`, x: n(p.x + (q.x - p.x) * t), y: n(p.y + (q.y - p.y) * t) };
   });
-  return { height, cx, cy, rings, places, paths, more };
+  return { height, cx, cy, ring, places, paths, more };
 }
 
 // A gear's outline around 0,0: flat teeth, slightly narrower at the tip
@@ -147,6 +168,9 @@ export function gear(r: number, teeth: number, depth: number): string {
   return `M${Array.from({ length: teeth }, (_, i) => tooth(i * step)).join("L")}Z`;
 }
 
-// The address of the whole picture, and of one app's orbit
+// What a database has in place of a gear's teeth: a smooth edge
+export const disc = (r: number) => `M${r} 0A${r} ${r} 0 1 1 ${-r} 0A${r} ${r} 0 1 1 ${r} 0Z`;
+
+// The address of the whole picture, and of one node in the centre
 export const ALL_HREF = "#/network/links";
 export const linksHref = (app: string) => `#/network/links/${app.split("/").map(encodeURIComponent).join("/")}`;
