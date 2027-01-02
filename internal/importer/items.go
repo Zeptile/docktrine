@@ -9,6 +9,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/portainer"
 	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 )
 
@@ -204,8 +205,11 @@ func buildContainer(src *itemSource, item *Item, opts Options, refuse func(strin
 	// What a deploy drops but the app likely survives
 	dropped := []string{}
 	if host != nil {
-		if host.Memory > 0 || host.NanoCPUs > 0 || host.CPUShares > 0 || host.CPUQuota > 0 {
-			dropped = append(dropped, "resource limits")
+		if host.CPUShares > 0 || host.CpusetCpus != "" {
+			dropped = append(dropped, "its CPU shares or pinning")
+		}
+		if ownSwap(host) {
+			dropped = append(dropped, "its own swap limit")
 		}
 		if len(host.ExtraHosts) > 0 {
 			dropped = append(dropped, "extra hosts")
@@ -326,6 +330,7 @@ func buildContainer(src *itemSource, item *Item, opts Options, refuse func(strin
 		Command:     command,
 		Hostnames:   hosts,
 		Port:        port,
+		Resources:   limitsOf(host),
 		Origin:      manifest.OriginUI,
 	}
 	if len(hosts) == 0 {
@@ -376,3 +381,33 @@ func dedupe(list []string) []string {
 var _ = types.ContainerJSON{}
 
 type portKey = nat.Port
+
+// ownSwap says whether a container with a memory limit may swap more or less
+// than Docker lets it by itself, as much again as the memory: all a deploy
+// gives it. MemorySwap is both together, -1 for no limit on swap.
+func ownSwap(host *container.HostConfig) bool {
+	return host.Memory > 0 && host.MemorySwap != 0 && host.MemorySwap != 2*host.Memory
+}
+
+// limitsOf are a container's own memory and CPU limits, for its deploys to
+// keep; nil without any.
+func limitsOf(host *container.HostConfig) *manifest.Resources {
+	if host == nil {
+		return nil
+	}
+	r := manifest.Resources{CPUs: float64(host.NanoCPUs) / 1e9}
+	if host.NanoCPUs == 0 && host.CPUQuota > 0 {
+		period := host.CPUPeriod
+		if period == 0 {
+			period = 100000
+		}
+		r.CPUs = float64(host.CPUQuota) / float64(period)
+	}
+	if host.Memory > 0 {
+		r.Memory = manifest.FormatSize(host.Memory)
+	}
+	if r.Memory == "" && r.CPUs == 0 {
+		return nil
+	}
+	return &r
+}

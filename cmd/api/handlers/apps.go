@@ -348,6 +348,30 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 	return c.JSON(result)
 }
 
+// GetAppUsage godoc
+// @Summary Measure an environment
+// @Description The memory and CPU each of its containers on its node uses now, and may use. Takes a second or two
+// @Tags apps
+// @Produce json
+// @Param app path string true "App name"
+// @Param env path string true "Environment name"
+// @Success 200 {array} deploy.ContainerUse
+// @Failure 502 {object} interface{}
+// @Router /apps/{app}/{env}/usage [get]
+func (h *Handler) GetAppUsage(c *fiber.Ctx) error {
+	env, err := h.environmentParam(c)
+	if env == nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	use, err := h.deployer.Use(ctx, env)
+	if err != nil {
+		return c.Status(502).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(use)
+}
+
 // GetAppLogs godoc
 // @Summary Stream environment logs
 // @Description Plain-text logs of every container of the environment

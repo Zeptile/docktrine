@@ -41,6 +41,12 @@ settings for one service of a stack. **Configure** has the same section for an a
 that runs; to move one to `strict`,
 [try it first](containers.md#moving-an-app-to-a-stricter-profile).
 
+## How much it may use
+
+**Memory and CPU** sets the [most an app may use](manifest.md#memory-and-cpu),
+or each service of a stack. Empty is no limit, or what the compose file says.
+The environment's page shows what each container uses of it.
+
 ## Where stacks live
 
 Each deploy from Git fetches the branch, tag or commit and records the
@@ -65,6 +71,8 @@ and deploy to close it.
 
 The form checks the chosen node as you fill it in:
 
+- **Limits**: the [memory and CPU limits](manifest.md#memory-and-cpu) you set,
+  against what the node has.
 - **Resources**: memory, CPUs and Docker version against what the stack
   needs (from its install script and compose reservations).
 - **Ports**: published ports against what already listens on the node.

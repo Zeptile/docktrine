@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -284,6 +285,11 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		return "", err
 	}
 
+	// Before any replica is replaced; each looks at its own node again
+	if err := run.checkCPUs(ctx, vars); err != nil {
+		return "", err
+	}
+
 	// Pull first, everywhere: a missing image fails with nothing touched
 	var warnings []string
 	if spec.Image != "" {
@@ -464,6 +470,39 @@ func (r *replicaRun) resolve() error {
 			return err
 		}
 		r.servers[p.Server] = s
+	}
+	return nil
+}
+
+// checkCPUs refuses limits that the node of any replica would. An extra
+// one never fails a deploy, so it's left to its own check.
+func (r *replicaRun) checkCPUs(ctx context.Context, vars map[string]string) error {
+	spec, limited := r.dep.Spec, false
+	namedLimits(spec.Resources, func(_ string, l manifest.Resources) { limited = limited || l.CPUs != 0 })
+	if !limited {
+		return nil
+	}
+	resources, read := spec.Resources, !r.compose()
+	for _, p := range r.sched.Replicas {
+		if p.Extra {
+			continue
+		}
+		server := r.servers[p.Server]
+		if !read {
+			work, root, err := newWorkDir("docktrine-check-")
+			if err != nil {
+				return err
+			}
+			doc, err := target{server: server, spec: spec, env: vars}.readStack(ctx, work, root)
+			os.RemoveAll(work)
+			if err != nil {
+				return err
+			}
+			resources, read = stackResources(spec.Resources, doc), true
+		}
+		if err := checkServerCPUs(ctx, server, resources); err != nil {
+			return err
+		}
 	}
 	return nil
 }

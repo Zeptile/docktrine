@@ -8,6 +8,7 @@
     type BackupList,
     type DestroyResult,
     type AlertRow,
+    type ContainerUse as Use,
     type QuarantineView,
     type SecurityProfile,
     type SecurityView,
@@ -26,6 +27,7 @@
   import LogsPanel from "./LogsPanel.svelte";
   import UpdatePanel from "./UpdatePanel.svelte";
   import { updateSummary } from "$lib/updates";
+  import ContainerUse from "./ContainerUse.svelte";
   import BackupsPanel from "./BackupsPanel.svelte";
   import FindingsPanel from "./findings/FindingsPanel.svelte";
   import EnvRouting from "./routes/EnvRouting.svelte";
@@ -223,7 +225,33 @@
   onDestroy(() => {
     left = true;
     clearTimeout(timer);
+    clearTimeout(useTimer);
   });
+
+  // What its containers use: apart from the rest, since measuring takes a
+  // second or two, and again every ten while someone looks
+  let use: Record<string, Use> = {};
+  let useError = "";
+  let useTimer: ReturnType<typeof setTimeout> | undefined;
+  let measuring = false;
+  $: containerIds = (detail?.containers ?? []).map((c) => c.id + c.state).join();
+  $: if (containerIds) measure();
+  async function measure() {
+    if (measuring) return;
+    measuring = true;
+    clearTimeout(useTimer);
+    const of = containerIds;
+    try {
+      if (!document.hidden) use = Object.fromEntries((await api.apps.usage(app, env)).map((u) => [u.id, u]));
+      useError = "";
+    } catch (e) {
+      // Old numbers would pass for today's
+      use = {};
+      useError = e instanceof ApiError ? e.message : "Docktrine didn't answer";
+    }
+    measuring = false;
+    if (!left && containerIds) useTimer = setTimeout(measure, of === containerIds ? 10000 : 0);
+  }
 
   async function load() {
     clearTimeout(timer);
@@ -516,9 +544,10 @@
         {:else if !detail.containers?.length}
           <p class="text-sm text-muted-foreground">None running.</p>
         {:else}
-          <ul class="space-y-1.5 text-sm">
+          <ul class="space-y-2.5 text-sm">
             {#each detail.containers as c (c.id)}
-              <li class="flex items-center gap-2.5 min-w-0">
+              <li class="min-w-0">
+              <div class="flex items-center gap-2.5 min-w-0">
                 <StatusBadge status={containerStatus(c.state)} label={false} />
                 <AppIcon image={c.image} service={c.service ?? app} class="size-4 text-muted-foreground" />
                 <span class="truncate" title={c.image}>{c.service ?? c.name}</span>
@@ -533,9 +562,12 @@
                     <SquareTerminal class="w-3.5 h-3.5" />
                   </button>
                 {/if}
+              </div>
+              {#if use[c.id]}<div class="mt-1"><ContainerUse use={use[c.id]} /></div>{/if}
               </li>
             {/each}
           </ul>
+          {#if useError}<p class="text-[13px] text-muted-foreground mt-2 [overflow-wrap:anywhere]">Couldn't measure memory and CPU: {useError}</p>{/if}
         {/if}
       </dd>
     </div>
