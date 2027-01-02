@@ -209,6 +209,7 @@ func main() {
 	deployCfg.AgentImage = hub.OptionsFromEnv().Image
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
+	deployer.StartBackups(context.Background())
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
 	// CVE findings per environment: the images each runs, KEV and EPSS
 	// daily, and the alert

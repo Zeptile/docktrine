@@ -6,6 +6,7 @@ package storagekeys
 import (
 	"encoding/hex"
 	"fmt"
+	"sync"
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -42,6 +43,43 @@ func Load(db *database.DB, box *secrets.Box) (storage.Keys, error) {
 		}
 	}
 	return keys, nil
+}
+
+var first sync.Mutex
+
+// LoadForWriting is Load, and there is always a key to write with. The first
+// one is used at once: before it nothing was encrypted, and waiting for a
+// recovery kit would keep backups on the nodes they protect against. Only
+// those that replace it wait.
+func LoadForWriting(db *database.DB, box *secrets.Box) (storage.Keys, error) {
+	first.Lock()
+	defer first.Unlock()
+	keys, err := Load(db, box)
+	if err != nil || keys.Write != (storage.KeyID{}) {
+		return keys, err
+	}
+	rows, err := db.StorageKeys()
+	if err != nil {
+		return keys, err
+	}
+	id := ""
+	for _, row := range rows {
+		if row.State == database.StorageKeyWaiting {
+			id = row.ID
+			break
+		}
+	}
+	if id == "" {
+		added, err := Add(db, box)
+		if err != nil {
+			return keys, err
+		}
+		id = added.String()
+	}
+	if err := db.UseStorageKey(id); err != nil {
+		return keys, err
+	}
+	return Load(db, box)
 }
 
 // Add makes a new key, which waits until db.UseStorageKey.

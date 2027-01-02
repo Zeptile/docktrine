@@ -112,6 +112,7 @@ provider. It takes about a minute and removes what it starts:
 ```sh
 scripts/storage-bed/s3.sh                  # Versity Gateway, Garage, SeaweedFS
 scripts/storage-bed/s3.sh -run Sweep -v    # only some of the tests
+scripts/storage-bed/backups.sh             # backups of real volumes, to destinations that fail and lie
 ```
 
 The pages are in `web/src/lib/components/databases`, and what they say of a

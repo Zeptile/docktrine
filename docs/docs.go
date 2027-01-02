@@ -533,7 +533,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups": {
             "get": {
-                "description": "Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. Backups outlive a destroyed environment, so this works for one that no longer exists.",
+                "description": "Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. Backups outlive a destroyed environment, so this works for one that no longer exists.",
                 "produces": [
                     "application/json"
                 ],
@@ -605,7 +605,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups/{id}": {
             "delete": {
-                "description": "Delete a backup's files from its node, and its record",
+                "description": "Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does.",
                 "produces": [
                     "application/json"
                 ],
@@ -10105,6 +10105,13 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "copies": {
+                    "description": "Those in destinations, when asked for",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.BackupCopy"
+                    }
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -10165,6 +10172,34 @@ const docTemplate = `{
                 "triggered_by": {
                     "description": "The deploy that took it, if one did",
                     "type": "integer"
+                }
+            }
+        },
+        "database.BackupCopy": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "destination": {
+                    "description": "The destination's name",
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Bytes of its objects",
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },

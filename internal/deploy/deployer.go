@@ -99,6 +99,10 @@ type Deployer struct {
 	// What each environment is busy with besides deploying, such as a
 	// backup or a restore, by <app>-<env>
 	ops map[string]string
+	// Backups on their way to destinations, by their ID (backupcopies.go)
+	copies map[int64]*copying
+	// Held while old backups are deleted
+	pruning sync.Mutex
 	// Ends the running deploy of an environment, by its ID (quarantine.go)
 	cancels map[int64]context.CancelFunc
 	// One per environment that was in quarantine
@@ -116,7 +120,7 @@ type Deployer struct {
 func (d *Deployer) Wait() { d.running.Wait() }
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
-	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}, cancels: map[int64]context.CancelFunc{}}
+	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}, copies: map[int64]*copying{}, cancels: map[int64]context.CancelFunc{}}
 	if cfg.DNS != nil && cfg.DNS.NoRecord == nil {
 		d.cfg.DNS.NoRecord = d.privateWithoutRecord
 	}

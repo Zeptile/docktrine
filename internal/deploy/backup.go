@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,7 +29,8 @@ import (
 
 // Backups copy an environment's named volumes, and the stack's directory
 // for stacks from Git, into gzipped tarballs on the node itself, through
-// helper containers, so they work over any Docker transport. Deploys take
+// helper containers, so they work over any Docker transport. They can also go
+// to destinations, or only there (backupcopies.go). Deploys take
 // one before a setup command runs, since its migrations can't be rolled
 // back, and optionally before any deploy that changes the version.
 
@@ -261,23 +263,26 @@ func skippedMounts(mounts []mountInfo, backedUp map[string]bool, stackDir string
 
 var anonymousVolume = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// expiredBackups picks the backups retention deletes, from an
+// expiredBackups picks the backups retention deletes from their node, from an
 // environment's backups, newest first: successful ones beyond the newest
-// keep, and failed ones older than a successful one. The newest successful
-// backup always stays, and so do running ones.
-func expiredBackups(backups []database.Backup, keep int) []database.Backup {
+// keep that are also older than days, and failed ones older than a successful
+// one. The newest successful backup always stays, and so do running ones.
+// Those that are only elsewhere don't count, but for failed ones.
+func expiredBackups(backups []database.Backup, keep, days int, now time.Time) []database.Backup {
 	keep = max(keep, 1)
 	expired := []database.Backup{}
-	succeeded := 0
+	succeeded, elsewhere := 0, false
 	for _, b := range backups {
 		switch b.Status {
 		case database.BackupSucceeded:
 			succeeded++
-			if succeeded > keep {
+			if succeeded > keep && !keptByAge(b.CreatedAt, days, now) {
 				expired = append(expired, b)
 			}
+		case database.BackupElsewhere:
+			elsewhere = true
 		case database.BackupFailed:
-			if succeeded > 0 {
+			if succeeded > 0 || elsewhere {
 				expired = append(expired, b)
 			}
 		}
@@ -633,43 +638,84 @@ func (d *Deployer) recordBackup(plan *backupPlan, meta backupMeta) (*database.Ba
 	return d.db.CreateBackup(b)
 }
 
-// runBackup archives each item of the plan into the backup's directory,
-// with the environment's containers stopped so databases are copied in a
-// consistent state, and starts them again after.
-func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *backupPlan, b *database.Backup, log printer) (err error) {
+// runBackup backs the plan up to every place the environment's backups go
+// to. It's good once one of them has it. From the app's own node it goes on to
+// the others in the background, while the app runs again. Without one there,
+// destinations get it straight from the volumes, and the app waits for them.
+func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *backupPlan, b *database.Backup, log printer) error {
+	later, err := d.takeBackup(ctx, cli, plan, b, log)
+	if err == nil && len(later) > 0 {
+		names := []string{}
+		for _, c := range later {
+			names = append(names, c.Destination)
+		}
+		log.Printf("Sending it to %s too, in the background", strings.Join(names, ", "))
+		d.copyLater(plan.server, b.ID, later)
+	}
+	return err
+}
+
+// takeBackup archives each item of the plan into the backup's directory, or
+// straight into destinations, with the environment's containers stopped so
+// databases are copied in a consistent state, and starts them again after. It
+// returns the copies that are still to be made from the archives.
+func (d *Deployer) takeBackup(ctx context.Context, cli *client.Client, plan *backupPlan, b *database.Backup, log printer) (later []*database.BackupCopy, err error) {
 	started := time.Now()
 	items := append([]database.BackupItem(nil), plan.items...)
+	var copies []*database.BackupCopy
+	// Why it isn't on the node, if it was to be
+	var ownErr error
+	status := database.BackupSucceeded
 	defer func() {
-		status, message := database.BackupSucceeded, ""
+		message := ""
 		if err != nil {
 			status, message = database.BackupFailed, err.Error()
 			items = nil
-			// A half-written backup is no use, and takes space
-			if rmErr := deleteBackupFiles(context.Background(), cli, b.Path); rmErr != nil {
-				log.Printf("Couldn't delete the incomplete backup in %s: %v", b.Path, rmErr)
+			// Those that failed by themselves said why
+			for _, c := range later {
+				d.failCopy(c, err, false)
 			}
+			later = nil
+		} else if ownErr != nil {
+			message = "It isn't on " + plan.server.Name + ": " + ownErr.Error()
 		}
 		if dbErr := d.db.FinishBackup(b.ID, status, message, items, plan.skipped); dbErr != nil {
 			logger.Error(dbErr, "Failed to record the backup")
 		}
 	}()
+	places, err := d.db.BackupPlaces(b.App, b.Environment)
+	if err != nil {
+		return nil, err
+	}
+	own := slices.ContainsFunc(places, func(p database.BackupPlace) bool { return p.Destination == "" })
+	copies, err = d.beginCopies(b, places)
+	later = copies
+	if err != nil {
+		return later, err
+	}
+	if !own && len(copies) == 0 {
+		return nil, errors.New("the destinations that its backups go to are gone")
+	}
 
 	// Every item read-only under /v, to measure; the backups directory, to
 	// check its free space
-	binds := []string{BackupsDir() + ":/backups"}
+	binds, measure := []string{}, `du -sk "$@"`
+	if own {
+		binds, measure = append(binds, BackupsDir()+":/backups"), `du -sk "$@"; df -Pk /backups`
+	}
 	paths := []string{}
 	for i, item := range items {
 		binds = append(binds, fmt.Sprintf("%s:/v/%d:ro", item.Name, i))
 		paths = append(paths, fmt.Sprintf("/v/%d", i))
 	}
-	out, err := runHelper(ctx, cli, readsFiles, binds, append([]string{"sh", "-c", `du -sk "$@"; df -Pk /backups`, "sh"}, paths...)...)
+	out, err := runHelper(ctx, cli, readsFiles, binds, append([]string{"sh", "-c", measure, "sh"}, paths...)...)
 	if err != nil {
-		return fmt.Errorf("measuring the volumes: %w", err)
+		return later, fmt.Errorf("measuring the volumes: %w", err)
 	}
 	sizes := parseDu(out)
 	free, ok := parseDfAvailable(out)
-	if !ok {
-		return fmt.Errorf("couldn't read the free space in %s on %s", BackupsDir(), plan.server.Name)
+	if own && !ok {
+		return later, fmt.Errorf("couldn't read the free space in %s on %s", BackupsDir(), plan.server.Name)
 	}
 	var total int64
 	described := []string{}
@@ -686,12 +732,35 @@ func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *back
 	for _, s := range plan.skipped {
 		log.Printf("Not backed up: %s at %s in %s, %s", s.Source, s.Target, s.Container, s.Reason)
 	}
-	if need := spaceNeeded(total); free < need {
-		return fmt.Errorf("not enough space for the backup on %s: it needs up to %s in %s, which has %s free. Free some space, delete old backups, or turn off backups for this environment",
+	if need := spaceNeeded(total); own && free < need {
+		ownErr = fmt.Errorf("not enough space for the backup on %s: it needs up to %s in %s, which has %s free. Free some space, delete old backups, or turn off backups for this environment",
 			plan.server.Name, formatBytes(need), BackupsDir(), formatBytes(free))
+		if len(copies) == 0 {
+			return nil, ownErr
+		}
+		log.Printf("WARNING: %v", ownErr)
+	}
+
+	// Straight from the volumes: what can fail before the app stops for it
+	// does so now
+	var vaults []*vault
+	if !own || ownErr != nil {
+		var failed error
+		later = nil
+		if copies, vaults, failed = d.openAll(ctx, cli, copies); len(copies) == 0 {
+			return nil, joined(ownErr, failed)
+		}
+		if failed != nil {
+			log.Printf("WARNING: %v", failed)
+		}
+		later = copies
 	}
 
 	if len(plan.containers) > 0 {
+		// Should Docktrine be stopped before they run again
+		if err := d.db.SetBackupStopped(b.ID, runningIDs(plan.containers)); err != nil {
+			return later, err
+		}
 		stopping := time.Now()
 		stopped, stopErr := stopRunning(ctx, cli, plan.containers)
 		if len(stopped) > 0 {
@@ -703,14 +772,73 @@ func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *back
 					log.Printf("WARNING: %v", startErr)
 					return
 				}
+				if dbErr := d.db.SetBackupStopped(b.ID, nil); dbErr != nil {
+					logger.Error(dbErr, "Failed to record that the app runs again")
+				}
 				log.Printf("Started %s again, after %s stopped", containerNames(stopped), since(stopping))
 			}()
 		}
 		if stopErr != nil {
-			return stopErr
+			return later, stopErr
 		}
 	}
 
+	if own && ownErr == nil {
+		ownErr = d.archive(ctx, cli, b, items, log)
+		if ownErr == nil {
+			var size int64
+			for _, item := range items {
+				size += item.ArchiveSize
+			}
+			log.Printf("Backup #%d finished in %s: %s in %s on %s", b.ID, since(started), formatBytes(size), b.Path, plan.server.Name)
+			return copies, nil
+		}
+		if len(copies) == 0 || ctx.Err() != nil {
+			return later, ownErr
+		}
+		log.Printf("WARNING: %v", ownErr)
+		var failed error
+		later = nil
+		if copies, vaults, failed = d.openAll(ctx, cli, copies); len(copies) == 0 {
+			return nil, joined(ownErr, failed)
+		}
+	}
+
+	// Each has its own try, and none of them is to fail again
+	later = nil
+	source := *b
+	source.Items, source.Skipped = items, plan.skipped
+	failed := []error{ownErr}
+	good := false
+	for i, c := range copies {
+		has, err := d.writeCopy(ctx, cli, vaults[i], c, &source, false, log)
+		if err != nil {
+			log.Printf("WARNING: %v", err)
+			failed = append(failed, err)
+			continue
+		}
+		good, items = true, has
+	}
+	if !good {
+		return nil, joined(failed...)
+	}
+	status = database.BackupElsewhere
+	log.Printf("Backup #%d finished in %s", b.ID, since(started))
+	return nil, nil
+}
+
+// archive writes each item into the backup's directory on the node, and its
+// size into items. A half-written backup is no use, and takes space: it's
+// deleted.
+func (d *Deployer) archive(ctx context.Context, cli *client.Client, b *database.Backup, items []database.BackupItem, log printer) (err error) {
+	defer func() {
+		if err == nil {
+			return
+		}
+		if rmErr := deleteBackupFiles(context.Background(), cli, b.Path); rmErr != nil {
+			log.Printf("Couldn't delete the incomplete backup in %s: %v", b.Path, rmErr)
+		}
+	}()
 	for i := range items {
 		item := &items[i]
 		at := time.Now()
@@ -724,13 +852,24 @@ func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *back
 		item.ArchiveSize, _ = strconv.ParseInt(strings.TrimSpace(lastLine(out)), 10, 64)
 		log.Printf("Backed up %s: %s, compressed to %s, in %s", describeItem(*item), formatBytes(item.Size), formatBytes(item.ArchiveSize), since(at))
 	}
-
-	var size int64
-	for _, item := range items {
-		size += item.ArchiveSize
-	}
-	log.Printf("Backup #%d finished in %s: %s in %s on %s", b.ID, since(started), formatBytes(size), b.Path, plan.server.Name)
 	return nil
+}
+
+func runningIDs(cs []types.Container) []string {
+	ids := []string{}
+	for _, c := range cs {
+		if c.State == "running" || c.State == "restarting" {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
+
+// stoppedOf are those with these IDs that don't run.
+func stoppedOf(cs []types.Container, ids []string) []types.Container {
+	return slices.DeleteFunc(slices.Clone(cs), func(c types.Container) bool {
+		return c.State == "running" || !slices.Contains(ids, c.ID)
+	})
 }
 
 func lastLine(text string) string {
@@ -757,16 +896,59 @@ func deleteBackupFiles(ctx context.Context, cli *client.Client, dir string) erro
 	return err
 }
 
-// pruneBackups deletes the environment's backups beyond what it keeps.
+// pruneBackups deletes the environment's backups beyond what it keeps, on its
+// node and in destinations.
 func (d *Deployer) pruneBackups(ctx context.Context, cli *client.Client, server *database.Server, app, env string, keep int, log printer) {
+	d.pruneOwn(ctx, cli, server, app, env, keep, log)
+	d.pruneElsewhere(ctx, app, env, log)
+}
+
+func (d *Deployer) pruneOwn(ctx context.Context, cli *client.Client, server *database.Server, app, env string, keep int, log printer) {
+	d.pruning.Lock()
+	defer d.pruning.Unlock()
+	places, err := d.db.BackupPlaces(app, env)
+	if err != nil {
+		log.Printf("WARNING: couldn't look for old backups: %v", err)
+		return
+	}
+	days := 0
+	for _, p := range places {
+		if p.Destination == "" {
+			keep, days = placeKeeps(p, keep)
+		}
+	}
 	backups, err := d.db.ListBackups(app, env)
 	if err != nil {
 		log.Printf("WARNING: couldn't list backups to delete old ones: %v", err)
 		return
 	}
-	for _, b := range expiredBackups(backups, keep) {
+	for _, b := range expiredBackups(backups, keep, days, time.Now()) {
 		// Only backups on this node can be deleted from here
 		if b.Server != server.Name {
+			continue
+		}
+		copies, err := d.db.CopiesOfBackup(b.ID)
+		if err != nil {
+			log.Printf("WARNING: couldn't delete backup #%d: %v", b.ID, err)
+			continue
+		}
+		// Still being sent from here, so next time
+		if slices.ContainsFunc(copies, func(c database.BackupCopy) bool { return c.Status == database.CopyRunning }) {
+			continue
+		}
+		elsewhere := slices.ContainsFunc(copies, func(c database.BackupCopy) bool { return c.Status == database.CopySucceeded })
+		if b.Status == database.BackupSucceeded && elsewhere {
+			// Stopped in between, restoring finds nothing here and takes a
+			// copy, and the next time does the rest
+			err := deleteBackupFiles(ctx, cli, b.Path)
+			if err == nil {
+				err = d.db.SetBackupElsewhere(b.ID)
+			}
+			if err != nil {
+				log.Printf("WARNING: couldn't delete backup #%d from %s: %v", b.ID, server.Name, err)
+				continue
+			}
+			log.Printf("Deleted backup #%d from %s, keeping the last %d there. It's still elsewhere", b.ID, server.Name, keep)
 			continue
 		}
 		if err := deleteBackupFiles(ctx, cli, b.Path); err != nil {
@@ -966,7 +1148,7 @@ type RestoreResult struct {
 // deployment that ran when the backup was taken is deployed again, so the
 // code matches the data; otherwise the stopped containers start again.
 func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, hostAccess bool, pull func(repo string) bool) (*RestoreResult, error) {
-	if b.Status != database.BackupSucceeded {
+	if b.Status != database.BackupSucceeded && b.Status != database.BackupElsewhere {
 		return nil, fmt.Errorf("backup #%d didn't finish, so it can't be restored", b.ID)
 	}
 	if redeploy && b.Spec == nil {
@@ -1035,6 +1217,12 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, 
 	if err != nil {
 		return nil, err
 	}
+	// Everything is there and was read whole before the app stops
+	archives, done, err := d.fetchBackup(ctx, cli, b, log)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	containers, err := environmentContainers(ctx, cli, w)
 	if err != nil {
 		return nil, err
@@ -1071,10 +1259,9 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, 
 				return nil, err
 			}
 		}
-		// The archive is checked whole before anything is deleted
 		_, err := runHelper(ctx, cli, restoresFiles,
-			[]string{item.Name + ":/data", b.Path + ":/backup:ro"},
-			"sh", "-c", `gzip -t "/backup/$1" && find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -xzf "/backup/$1" -C /data`, "sh", item.File)
+			[]string{item.Name + ":/data", archives + ":/backup:ro"},
+			"sh", "-c", `test -s "/backup/$1" && find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -xzf "/backup/$1" -C /data`, "sh", item.File)
 		if err != nil {
 			restart = true
 			return nil, fmt.Errorf("restoring %s: %w", describeItem(item), err)
@@ -1118,11 +1305,44 @@ func validStackDir(dir, project string) bool {
 		!strings.Contains(dir, "/../")
 }
 
-// DeleteBackup removes a backup's files from its node and its record.
+// DeleteBackup removes a backup's files from its node, its copies from
+// destinations, and its record. A destination that doesn't answer isn't
+// waited for: that copy is deleted once it does.
 func (d *Deployer) DeleteBackup(b *database.Backup) error {
 	if b.Status == database.BackupRunning {
 		return fmt.Errorf("backup #%d is still running", b.ID)
 	}
+	d.stopCopying(b.ID)
+	if b.Status != database.BackupElsewhere {
+		if err := d.deleteFromNode(b); err != nil {
+			return err
+		}
+	}
+	d.pruning.Lock()
+	defer d.pruning.Unlock()
+	copies, err := d.db.CopiesOfBackup(b.ID)
+	if err != nil {
+		return err
+	}
+	// Before the record goes, so that none is offered or forgotten
+	for _, c := range copies {
+		if err := d.db.SetCopyDeleting(c.UID); err != nil {
+			return err
+		}
+	}
+	if err := d.db.DeleteBackup(b.ID); err != nil {
+		return err
+	}
+	for _, c := range copies {
+		c.Status = database.CopyDeleting
+		if err := d.deleteCopy(context.Background(), c); err != nil {
+			logger.Warn(fmt.Sprintf("Backup #%d is deleted from %s later: %v", b.ID, c.Destination, err))
+		}
+	}
+	return nil
+}
+
+func (d *Deployer) deleteFromNode(b *database.Backup) error {
 	server, err := d.db.ResolveServer(b.Server)
 	if err != nil {
 		return fmt.Errorf("%w; the backup's files are on %s", err, b.Server)
@@ -1134,8 +1354,5 @@ func (d *Deployer) DeleteBackup(b *database.Backup) error {
 	defer cli.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if err := deleteBackupFiles(ctx, cli, b.Path); err != nil {
-		return err
-	}
-	return d.db.DeleteBackup(b.ID)
+	return deleteBackupFiles(ctx, cli, b.Path)
 }

@@ -6,8 +6,6 @@ package destinations
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,12 +89,7 @@ func AddS3(ctx context.Context, db *database.DB, box *secrets.Box, name string, 
 		return nil, err
 	}
 	now := time.Now()
-	d := &database.StorageDestination{Name: name, Kind: database.DestinationS3, State: database.DestinationOK, CheckedAt: &now, CreatedBy: by}
-	uid := make([]byte, 16)
-	if _, err := rand.Read(uid); err != nil {
-		return nil, err
-	}
-	d.UID = hex.EncodeToString(uid)
+	d := &database.StorageDestination{UID: database.NewUID(), Name: name, Kind: database.DestinationS3, State: database.DestinationOK, CheckedAt: &now, CreatedBy: by}
 	if d.Settings, err = json.Marshal(place); err != nil {
 		return nil, err
 	}

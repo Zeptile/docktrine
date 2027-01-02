@@ -209,7 +209,18 @@ Change one only with the reason in the notes.
     - Comparing a checksum right after writing is left to the S3 backend, as only S3 can answer with one: step 10's `Put` should let the server check what it got (signed SHA-256 of the payload or a checksum header), part by part.
     - Trap: `io.ReadFull` says `ErrUnexpectedEOF` both for the end of the data and for a broken connection. `Sealer` has its own loop, or half a backup would be sealed as a whole one. The same goes for any code that packs a stream.
     - Tried for real on a disk with `objects put -disk … -encrypt`: 8 kills in mid-write, a full disk, damage by hand. No network in between yet (no S3 backend on this branch), and no new power cuts, as syncing is the disk's and didn't change.
-- [ ] **12. Volume backups on the interface.** Backups can go to a destination as well as, or in place of, the app's own node. Retention per destination; an interrupted one is never listed as good. Existing backups still restore.
+- [x] **12. Volume backups on the interface.** Backups can go to a destination as well as, or in place of, the app's own node. Retention per destination; an interrupted one is never listed as good. Existing backups still restore.
+  - **Notes (step 12):**
+    - `internal/deploy/backupcopies.go` has copies in destinations, `backup.go` decides where a backup goes. The node's side is `docktrine-wg send`, a mode of the agent's image as it's on nodes already; both ends are in `internal/storage/sending`.
+    - **Nobody can turn it on yet:** step 14 calls `db.SetDefaultBackupPlaces` and `SetBackupPlaces` (an empty destination is the app's own node). The list of backups has `copies` already, and the status `elsewhere` means good, but not on the node. Still to do there: the Backups tab's first lines (how many, where), an alert when only a copy fails, choosing the place to restore from, docs for people.
+    - **The first storage key is used at once** (`storagekeys.LoadForWriting`), without a kit, or backups couldn't start. Until step 17's kit holds it, copies are lost with the gateway: steps 14 and 17 have to say so.
+    - Also new: an app that a backup had stopped starts again after Docktrine was killed (`backups.stopped`).
+    - Step 13: `Restore` still works on the backup's own node only; `fetchBackup` gives checked archives on whatever node `cli` is. Docktrine decrypts and passes them on. A node's disk isn't an `Uploader` and `Put` wants the size first, so `sending.Receive` refuses it: know the size from the archive, or add uploads in parts.
+    - A copy only becomes good from `running`, and only failed ones are cleaned up. Two Docktrines on one database once deleted a good copy's objects; keep those conditions in `changeCopy`.
+    - A failed copy isn't tried again by itself; the next backup makes a new one. Places taken off the list keep what they have.
+    - Step 14: removing a destination needs its copies and `storage_uses` rows gone first (foreign keys).
+    - Trap: this machine's firewall drops what containers send to the host, so links failed silently and all went through Docktrine. `scripts/storage-bed/backups.sh` runs the test in a container for that, and checks which way the data went.
+    - Tried with Versity Gateway over HTTPS: kill -9 while sending, a cut network, a full disk on the node, and backups of the release before in both directions. Not with a second node or over the private network.
 - [ ] **13. Restore on another node.** Restore an environment's backup on a different node when its own is gone. Two nodes can each hold a copy of the other's backups, without a cluster.
 - [ ] **14. Destinations and backups for people.** API, CLI, MCP and UI: destinations, where each app's backups are, how old the newest restorable one is, a plain warning when no copy is off the node, and alerts when a backup fails or is late.
 

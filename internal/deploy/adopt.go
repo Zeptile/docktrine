@@ -150,27 +150,18 @@ func (d *Deployer) BackupAndVerify(ctx context.Context, env *database.Environmen
 	if b, err = d.db.GetBackup(b.ID); err != nil {
 		return nil, err
 	}
-	if b == nil || b.Status != database.BackupSucceeded {
+	if b == nil || b.Status != database.BackupSucceeded && b.Status != database.BackupElsewhere {
 		return nil, fmt.Errorf("the backup didn't finish")
 	}
 
 	// Read back: each archive decompresses whole and lists as a tarball
-	files := []string{}
-	for _, item := range b.Items {
-		if !validArchiveName(item.File) {
-			return nil, fmt.Errorf("backup #%d has an invalid archive %q", b.ID, item.File)
-		}
-		files = append(files, item.File)
-	}
-	out, err := runHelper(ctx, cli, readsFiles, []string{b.Path + ":/backup:ro"},
-		append([]string{"sh", "-c", `cd /backup && for f in "$@"; do gzip -t "$f" && tar -tzf "$f" > /dev/null && echo "ok $f" || exit 1; done`, "sh"}, files...)...)
+	// A backup that is only elsewhere is fetched for that
+	_, done, err := d.fetchBackup(ctx, cli, b, log)
 	if err != nil {
-		return nil, fmt.Errorf("checking backup #%d: %w", b.ID, err)
+		return nil, fmt.Errorf("checking: %w", err)
 	}
-	if got := strings.Count(out, "ok "); got != len(files) {
-		return nil, fmt.Errorf("checking backup #%d: %d of %d archives read back", b.ID, got, len(files))
-	}
-	log.Printf("Checked backup #%d: its %d %s read back whole", b.ID, len(files), plural(len(files), "archive", "archives"))
+	done()
+	log.Printf("Checked backup #%d: its %d %s read back whole", b.ID, len(b.Items), plural(len(b.Items), "archive", "archives"))
 	return b, nil
 }
 

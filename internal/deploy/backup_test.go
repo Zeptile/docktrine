@@ -147,7 +147,7 @@ func TestSkippedMounts(t *testing.T) {
 }
 
 func TestExpiredBackups(t *testing.T) {
-	ok, failed, running := database.BackupSucceeded, database.BackupFailed, database.BackupRunning
+	ok, failed, running, elsewhere := database.BackupSucceeded, database.BackupFailed, database.BackupRunning, database.BackupElsewhere
 	list := func(statuses ...string) []database.Backup {
 		backups := []database.Backup{}
 		// Newest first, as the database lists them
@@ -178,9 +178,11 @@ func TestExpiredBackups(t *testing.T) {
 		// Keeping none still keeps the newest successful backup
 		{"keep 0", list(failed, ok, ok), 0, []int64{1}},
 		{"only failures", list(failed, failed), 1, []int64{}},
+		{"those elsewhere take no room here", list(ok, elsewhere, ok, elsewhere, ok), 2, []int64{1}},
+		{"failed ones older than one elsewhere go", list(elsewhere, failed), 2, []int64{1}},
 	}
 	for _, c := range cases {
-		if got := ids(expiredBackups(c.backups, c.keep)); !reflect.DeepEqual(got, c.expected) {
+		if got := ids(expiredBackups(c.backups, c.keep, 0, time.Now())); !reflect.DeepEqual(got, c.expected) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.expected)
 		}
 	}

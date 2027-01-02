@@ -457,6 +457,7 @@ these:
 | Resolver for apps in gVisor | none | read-only |
 | Scanner (Trivy) | none | read-only, throwaway volumes |
 | Helpers that read, or remove, files | `DAC_OVERRIDE`; to remove, `FOWNER` too | read-only |
+| Helper that sends a backup elsewhere | `DAC_OVERRIDE` | read-only |
 | Helper that restores a backup | also `CHOWN`, `FSETID`, `MKNOD` | read-only |
 | Other helpers | none | read-only |
 | Managed database | none | writable |

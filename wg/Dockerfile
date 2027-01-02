@@ -22,6 +22,10 @@ ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY internal/wgnet ./internal/wgnet
+# For sending backups: internal/storage, and what it takes from the others
+COPY internal/storage ./internal/storage
+COPY internal/lb ./internal/lb
+COPY lb/patches ./lb/patches
 COPY wg/*.go ./wg/
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/docktrine-wg ./wg

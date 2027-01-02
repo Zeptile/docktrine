@@ -186,6 +186,8 @@ func (db *DB) createTables() error {
 		registryTables,
 		storageKeyTables,
 		storageDestinationTables,
+		backupCopyTables,
+		storageUseTables,
 		samplesTable,
 		samplesIndex,
 		routeTrafficTable,
@@ -236,6 +238,10 @@ func (db *DB) migrate() error {
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},
 		{"environments", "adoption", "TEXT"},
+		// Backups in destinations: where an environment's go (JSON, NULL as
+		// everyone's), and what a running one has stopped
+		{"environments", "backup_places", "TEXT"},
+		{"backups", "stopped", "TEXT NOT NULL DEFAULT ''"},
 		// Unreleased databases made before step 5 of the load balancer
 		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "npm_https", "TEXT NOT NULL DEFAULT ''"},

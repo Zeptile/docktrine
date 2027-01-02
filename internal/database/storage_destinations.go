@@ -126,7 +126,21 @@ func (db *DB) ListStorageDestinations() ([]*StorageDestination, error) {
 
 // GetStorageDestination is the one with this name, or ErrNoDestination.
 func (db *DB) GetStorageDestination(name string) (*StorageDestination, error) {
-	d, err := scanDestination(db.QueryRow(`SELECT `+destinationColumns+` FROM storage_destinations WHERE name = ?`, name))
+	return db.storageDestination(`name = ?`, name)
+}
+
+// StorageDestinationByUID is the one with this uid, or ErrNoDestination.
+func (db *DB) StorageDestinationByUID(uid string) (*StorageDestination, error) {
+	return db.storageDestination(`uid = ?`, uid)
+}
+
+// StorageDestinationByID is the one with this ID, or ErrNoDestination.
+func (db *DB) StorageDestinationByID(id int64) (*StorageDestination, error) {
+	return db.storageDestination(`id = ?`, id)
+}
+
+func (db *DB) storageDestination(where string, arg any) (*StorageDestination, error) {
+	d, err := scanDestination(db.QueryRow(`SELECT `+destinationColumns+` FROM storage_destinations WHERE `+where, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoDestination
 	}

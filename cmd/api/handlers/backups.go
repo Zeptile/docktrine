@@ -31,7 +31,7 @@ func (h *Handler) backupParam(c *fiber.Ctx) (*database.Backup, error) {
 
 // ListBackups godoc
 // @Summary List an environment's backups
-// @Description Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. Backups outlive a destroyed environment, so this works for one that no longer exists.
+// @Description Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. The status is that of the one on the app's own node, or elsewhere when it's only in destinations; copies has those. Backups outlive a destroyed environment, so this works for one that no longer exists.
 // @Tags backups
 // @Produce json
 // @Param app path string true "App name"
@@ -43,6 +43,17 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 	backups, err := h.db.ListBackups(app, env)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	copies, err := h.db.CopiesOf(app, env)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	of := map[int64][]database.BackupCopy{}
+	for _, copy := range copies {
+		of[copy.BackupID] = append(of[copy.BackupID], copy)
+	}
+	for i := range backups {
+		backups[i].Copies = of[backups[i].ID]
 	}
 	r := access.Resource{App: app, Env: env}
 	if e, err := h.db.GetEnvironment(app, env); err == nil && e != nil {
@@ -130,7 +141,7 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 
 // DeleteBackup godoc
 // @Summary Delete a backup
-// @Description Delete a backup's files from its node, and its record
+// @Description Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does.
 // @Tags backups
 // @Produce json
 // @Param app path string true "App name"

@@ -100,3 +100,43 @@ func TestKeys(t *testing.T) {
 		t.Error("the keys open with another secret.key")
 	}
 }
+
+// Backups can start before there is a recovery kit. A key that is to replace
+// one in use still waits.
+func TestFirstKey(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CONFIG_PATH", dir)
+	t.Setenv("DOCKTRINE_SECRET_KEY", "")
+	db, err := database.NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	box, err := secrets.LoadBox(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan storage.KeyID)
+	for range 4 {
+		go func() {
+			keys, err := LoadForWriting(db, box)
+			if err != nil {
+				t.Error(err)
+			}
+			got <- keys.Write
+		}()
+	}
+	first := <-got
+	for range 3 {
+		if id := <-got; id != first || id == (storage.KeyID{}) {
+			t.Errorf("%s and %s both came first", first, id)
+		}
+	}
+	if _, err := Add(db, box); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := LoadForWriting(db, box)
+	if err != nil || keys.Write != first || len(keys.All) != 2 {
+		t.Errorf("the next one is used at once: %v, %v", keys.Write, err)
+	}
+}
