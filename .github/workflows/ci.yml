@@ -1,18 +1,40 @@
 name: CI
 
+# A pull request into a milestone runs the slow jobs only when it changes what
+# they test (see changes), and one that changes only docs or release notes runs
+# none of them. Everything runs on every other pull request, and after each merge
+# into main or a milestone.
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "milestone/**"]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A milestone's run finishes even when more is merged meanwhile
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/milestone/') }}
 
 jobs:
+  # Which slow jobs to run
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.pick.outputs.image }}
+      lb: ${{ steps.pick.outputs.lb }}
+      wg: ${{ steps.pick.outputs.wg }}
+      install_cli: ${{ steps.pick.outputs.install_cli }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+      - id: pick
+        env:
+          BASE: ${{ github.base_ref }}
+        run: .github/scripts/ci-changes.sh "$BASE" >>"$GITHUB_OUTPUT"
+
   go:
     runs-on: ubuntu-latest
     steps:
@@ -58,6 +80,8 @@ jobs:
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell
   install-cli:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.install_cli != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +134,8 @@ jobs:
         run: scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$(cat data/initial-api-key)" dist
 
   image:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -153,6 +179,8 @@ jobs:
 
   # The load balancer image (lb/), built and put through its smoke test
   lb:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.lb != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -188,6 +216,8 @@ jobs:
 
   # The WireGuard agent (wg/), built and put through its smoke test
   wg:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.wg != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
