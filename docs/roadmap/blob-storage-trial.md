@@ -560,3 +560,154 @@ back they still had two. `volume.fix.replication -apply` made the third.
 - Warn about a database that isn't in WAL mode: Litestream switches it to WAL
   by itself, without a word.
 - With SeaweedFS, run `volume.fix.replication` after every node that was away.
+
+## pgBackRest, images and the network (step 5)
+
+On 2027-01-01, with the same test bed and engines (`safe`, three nodes, 1 GB of
+memory each). A fourth virtual machine ran PostgreSQL 17 and a registry, a
+fifth was the gateway, with one CPU. pgBackRest is the one of
+[docktrine-dbtools](../../dbtools/README.md), 2.60.2, with the settings
+Docktrine gives it for S3. The registry is distribution 3.1.5, a stand-in for
+Docktrine's own, which can't write to S3 yet.
+
+### In short
+
+- **Nothing was lost or damaged** on either engine: backups and image layers
+  were the same after power cuts of one node, of all three, and a kill of the
+  program that wrote.
+- **pgBackRest only speaks TLS, and Garage has none.** Something in front of it
+  has to.
+- **SeaweedFS is 1.5 to 7 times as fast** with these large files. **It also ran
+  out of memory** on 1 GB nodes, again and again; Garage never did.
+- **The hub is fast enough as a fallback, and no more than that.** Large files
+  are written at about half to two thirds of the speed, and the gateway carries
+  twice what is written. At 200 Mbit/s that leaves 8.5 MB/s on both engines.
+- **With the gateway gone, a cluster that only meets through it stands still.**
+  With direct links, clients noticed nothing.
+
+### pgBackRest
+
+A database of 1 GB, two thirds of it random, so 689 MB are sent.
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| Full backup | 28 s | 11 s |
+| Incremental, with hardly a change | 2.6 s | 2.1 s |
+| Restore, until the database is open | 22 s | 4 s |
+| Full backup, a node loses power for 15 s | 53 s | 38 s |
+| The same, the node all requests go to | 65 s | 45 s |
+| The same, all three at once | 42 s | 42 s |
+| 40 s without the engine, then: the log is archived after | 2 s | 31 s |
+
+- No backup failed in a power cut: pgBackRest tries again by itself. Killed, it
+  leaves no backup on its list, and the next one works.
+- After all of it, `pgbackrest verify` found nothing missing or changed, and the
+  newest backup, made through the cut of all three, restored to the same data.
+- While the engine is away, the log stays on the database's disk: 10 pieces of
+  16 MB after 1.2 million small rows. Docktrine's pause before the disk is full
+  is needed here as with outside S3.
+
+### Images
+
+Layers of random data, sent with `curl` in one request, as `docker push` does.
+The registry sends a layer to a temporary name, since the checksum is only known
+at the end, and then has the engine copy it to its place, here 4 parts at a time.
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| 2 GB: sending | 46 s | 29 s |
+| putting it in its place | 38 s | 12 s |
+| reading, straight from the engine | 11 s | 2 s |
+| `docker push` of 1.5 GB, 100 parts at a time | 94 s | 50 s |
+| `docker pull` of it | 13 s | 6 s |
+
+- **Every layer of 700 MB arrived**, with the power cut of one node, the first
+  node or all three while it was sent, or of one or all while it was put in its
+  place. All were read once more at the end.
+- **With the registry killed in between, the upload went on** from what the
+  engine had (150 of 700 MB, 280 of 700 MB).
+- **The copy is the costly part**: up to as long as the sending. With the
+  registry's own setting, 100 parts at a time, a layer of 2 GB killed
+  SeaweedFS on all three nodes, and the push failed with a 500.
+- SeaweedFS keeps deleted data until its next clean-up: 9 GB on each node for
+  3 GB of layers. Garage had no more on the disk than the layers themselves.
+- **Uploads that are never finished stay.** Both list them and remove them when
+  asked; neither did so by itself in the minutes they were watched.
+- **Links that work for some seconds** do what step 42 needs on both: another
+  file, another method, a longer time and a late use are all refused. After
+  their time Garage answers 400 and SeaweedFS 403.
+
+Memory of each node's process at most, MB:
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| A layer of 2 GB, 4 parts at a time | 59 | 304–518 |
+| The same, 100 at a time | 62–140 | killed at 690–800 |
+| 192 reads at a time of small and larger objects | no trouble, not measured | killed at 700–800 |
+
+After those kills all 17,273 objects were there. But for as long as it lasts
+the node is gone, and it was all three at the same time.
+
+### Through the gateway, or straight
+
+WireGuard as Docktrine sets it up (MTU 1420), put on by hand. Two nodes, on one
+machine with fast cores, so compare the columns:
+
+| From node to node | No WireGuard | Straight | Through the gateway |
+| --- | --- | --- | --- |
+| Speed | over 40 Gbit/s | 3.0 Gbit/s | 1.1 Gbit/s |
+| There and back, quiet | 0.6 ms | 0.8 ms | 1.4 ms |
+| There and back, at full speed | 0.5–3.5 ms | 2–3 ms | 6–7 ms |
+| The gateway's CPU | 2% | 2% | 85% |
+
+And what it does to the engines, writing through one node:
+
+| | No WireGuard | Straight | Through the gateway | and it has 200 Mbit/s, 40 ms |
+| --- | --- | --- | --- | --- |
+| Garage, 1–8 kB, 8 at a time | 70/s | 56/s | 67/s | 21/s |
+| Garage, 300 kB, 8 at a time | 16.9 MB/s | 14.2 MB/s | 14.0 MB/s | 3.8 MB/s |
+| Garage, 20 MB, 2 at a time | 75 MB/s | 58 MB/s | 50 MB/s | 8.5 MB/s |
+| SeaweedFS, 1–8 kB, 8 at a time | 446/s | 428/s | 386/s | 80/s |
+| SeaweedFS, 300 kB, 8 at a time | 82 MB/s | 62 MB/s | 46 MB/s | 8.0 MB/s |
+| SeaweedFS, 20 MB, 2 at a time | 109 MB/s | 105 MB/s | 52 MB/s | 8.5 MB/s |
+
+- **Each MB written crosses the gateway twice**, once for each further copy, and
+  each crossing is traffic in and out. Providers count that.
+- **The gateway's CPU**: about 70% of one of this machine's fast cores for each
+  Gbit/s. A small rented server has slower ones; that wasn't measured.
+- **People notice when the gateway's own link is full**, not its CPU. Web
+  requests to it took 4 to 6 ms at worst (99 of 100) at 1.1 Gbit/s. On the link
+  of 200 Mbit/s they went from about 42 to 70 ms, as they wait in the same queue.
+
+### The gateway gone
+
+Objects were written and read through all three nodes, and the gateway didn't
+answer for a while.
+
+| The three nodes meet | Garage | SeaweedFS |
+| --- | --- | --- |
+| only through it, 25 s | all stood still until it was back | the same, and 9 writes were refused |
+| straight, node 3 through it | nodes 1 and 2 stood still in 2 of 3 tries, for up to 60 s | nodes 1 and 2 stood still for 26 s, then went on |
+| all straight, 25 s | nothing noticed, slowest write 0.3 s | not tried |
+
+Node 3 took no writes in the second case, as it is alone. After each, every
+object was good. In one try 33 objects couldn't be read from Garage right after
+it, and could after `repair tables`.
+
+### What Docktrine must do
+
+- **Give the engine TLS for pgBackRest**, with an authority of Docktrine's that
+  the database's config names, as it does for outside S3 today. A proxy on the
+  node that also passes over a storage node that is away did well here.
+- **Use direct links wherever they work**, and say on the page which nodes go
+  through the gateway: they stop when it does.
+- **Limit how fast storage traffic goes through the gateway**, below its link's
+  speed, so that people's requests don't wait behind it. Moves and repairs most
+  of all.
+- **Avoid the copy for images.** Docktrine's registry already has the upload on
+  its own disk and knows the checksum before it sends, so it can write straight
+  to the final name.
+- Remove unfinished uploads after a day.
+- For SeaweedFS: 2 GB of memory for a node at least (an estimate: 1 GB was too
+  little, more wasn't tried), and few parts and reads at a time.
+- Ask for a link again when a node gets 400 as well as 403.

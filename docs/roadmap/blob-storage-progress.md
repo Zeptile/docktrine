@@ -127,7 +127,15 @@ Change one only with the reason in the notes.
     - Step 24: the gate needs `PutObject`, `GetObject`, `ListObjectsV2` and `DeleteObjects` below one path (large files may add multipart, not seen). One `PUT` a second for each busy database.
     - Step 27: with the storage away, Litestream gives up after 30 s and exits with 1, so 0 means all was sent.
     - Traps: a power cut leaves zero bytes in Docker's own log, and `docker logs` then stops there. `go test ./...` still needs a checkout without `docs/swagger.yaml`.
-- [ ] **5. pgBackRest, the registry and the network.** pgBackRest and multi-gigabyte image uploads against both engines. Traffic through the WireGuard hub against direct links, with speed, latency and load on the gateway.
+- [x] **5. pgBackRest, the registry and the network.** pgBackRest and multi-gigabyte image uploads against both engines. Traffic through the WireGuard hub against direct links, with speed, latency and load on the gateway.
+  - **Notes (step 5):**
+    - Numbers and what Docktrine must do: [blob-storage-trial.md](blob-storage-trial.md#pgbackrest-images-and-the-network-step-5). `large.sh` (PostgreSQL, registry) and `network.sh` (WireGuard, straight or through a gateway) run it. The design is updated: the cluster, the engine, images, snapshots and the open question about the hub.
+    - **For the user's choice (step 6):** neither lost anything. SeaweedFS is 1.5 to 7 times as fast with large files, but was killed for memory on 1 GB nodes, all three at once. Garage stayed under 140 MB.
+    - Step 41: pgBackRest only speaks TLS and Garage has none: the store needs TLS in front of it, with our own authority in the database's config.
+    - Step 31: with the gateway gone, nodes that only meet through it stand still, and even the two others can pause up to a minute. Direct links are what keeps a cluster up. Storage traffic through the gateway needs a speed limit.
+    - Step 40: write a layer once under its final name; a copy inside the store costs up to as long again. Remove unfinished uploads ourselves. Step 42: short-lived links work on both; late, Garage answers 400, not 403.
+    - Not tried: SeaweedFS with more memory, a slow CPU on the gateway, Docktrine's own agent for these links, the gateway gone with direct links on SeaweedFS.
+    - Traps: a disk of this machine that gets full freezes every node without a word. An image layer sent twice is stored once, so a test must send a new one. After a power cut `wg0` is gone. Check SeaweedFS with `CHECK="-parallel 8 -timeout 60s"`, or the check itself kills it.
 - [ ] **6. Findings, and the user's choice.** Write the findings and a recommendation in the design, and open the pull request with this box unticked: the run stops there. Only once the user's choice is under Decisions does a later session tick it. Never choose for them.
 
 ## Design
