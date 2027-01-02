@@ -1,10 +1,16 @@
 package deploy
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/nodechecks"
 	"github.com/docker/docker/api/types/container"
 )
@@ -40,5 +46,24 @@ func TestDropsAll(t *testing.T) {
 		if dropsAll(h) != want {
 			t.Errorf("%+v isn't %v", h, want)
 		}
+	}
+}
+
+// The fixes for NixOS depend on what Docker says the node runs.
+func TestReadNodeSaysItsSystem(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/_ping"):
+			w.Header().Set("Api-Version", "1.52")
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			json.NewEncoder(w).Encode(map[string]any{"OperatingSystem": "NixOS 26.11 (Zokor)", "ServerVersion": "29.5.1"})
+		default:
+			http.Error(w, `{"message":"not here"}`, http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+	f := ReadNode(context.Background(), &database.Server{Name: "n1", Host: "tcp://" + srv.Listener.Addr().String()})
+	if f.Err != nil || f.OS != "NixOS 26.11 (Zokor)" || f.Docker != "29.5.1" {
+		t.Errorf("%+v", f)
 	}
 }

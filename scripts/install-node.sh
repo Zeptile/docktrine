@@ -25,6 +25,10 @@
 #   sudo bash install-node.sh --with-gvisor
 #
 # Run it again any time: every step is skipped when it's already done.
+#
+# On NixOS, the module in nix/node.nix sets up Docker, SSH, the user and
+# gVisor, and this only joins the machine:
+# https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#nixos
 
 # Filled in when Docktrine serves this script for a join
 DOCKTRINE_URL=""
@@ -39,6 +43,9 @@ GVISOR_VERSION="20261221.0"
 GVISOR_SHA512_x86_64="d0c91b4fc45192c864f18097fbe455f475c7841c361fa1509686769693525e5eb4f3d30e1ddebc2fa3bd49aca3b9ef954c2459c108c12a290df95ba237db116f"
 GVISOR_SHA512_aarch64="1712f1847819f1d8c921110570d8b444f6e1e87f50637d16156eb925220f31929b14e5fd7664878c493e9a8d351e65b7d3708052d343d14ab1c05f5c5d987fea"
 GVISOR_DIR="/usr/local/lib/gvisor"
+
+# What the NixOS module set up (nix/node.nix), as key=value lines
+NIXOS_NODE="/etc/docktrine/nixos-node"
 
 usage() {
 	cat <<'EOF'
@@ -217,7 +224,10 @@ fetch_join() {
 		joined="$(field joined)"
 		if [ -n "$joined" ] && grep -qsF "$(field public_key)" "$(user_home)/.ssh/authorized_keys" 2>/dev/null; then
 			ok "This machine already joined Docktrine as $BOLD$joined$RESET."
-			[ "$WITH_GVISOR" = 1 ] && install_gvisor
+			if [ "$WITH_GVISOR" = 1 ]; then
+				check_nixos
+				install_gvisor
+			fi
 			exit 0
 		fi
 		case "$HTTP_STATUS" in
@@ -241,6 +251,36 @@ fetch_join() {
 	[ -n "$GATEWAY_KEY" ] || die "Docktrine didn't send its SSH key." "Is $DOCKTRINE_URL a Docktrine server?"
 }
 
+# ---------------------------------------------------------------- nixos
+
+is_nixos() {
+	[ -e /etc/NIXOS ] || grep -qsx 'ID="\{0,1\}nixos"\{0,1\}' /etc/os-release
+}
+
+nixos_field() {
+	sed -n "s/^$1=//p" "$NIXOS_NODE" 2>/dev/null | head -n 1
+}
+
+# check_nixos: NixOS is set up from its configuration, so what's missing
+# there is for its owner to add. Nothing has changed yet when this stops.
+check_nixos() {
+	is_nixos || return 0
+	local guide="Guide: https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#nixos"
+	if [ ! -r "$NIXOS_NODE" ]; then
+		local lines=("  services.docktrine.node.enable = true;")
+		[ "$WITH_GVISOR" = 0 ] || lines+=("  services.docktrine.node.gvisor.enable = true;")
+		die "On NixOS, Docktrine's module sets the machine up, and it isn't on here." \
+			"Add the flake github:Zeptile/docktrine/<your server's version> to your inputs, its nixosModules.node to your modules, and:" \
+			"" "${lines[@]}" "" \
+			"Then run nixos-rebuild switch, and this command again. Nothing was changed." "$guide"
+	fi
+	if [ "$WITH_GVISOR" = 1 ] && [ -z "$(nixos_field gvisor)" ]; then
+		die "On NixOS, gVisor comes from Docktrine's module." \
+			"Set services.docktrine.node.gvisor.enable = true; and run nixos-rebuild switch, then this again." "$guide"
+	fi
+	docker_ready || die "Docker isn't running." "Check: systemctl status docker"
+}
+
 docker_ready() {
 	command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
 }
@@ -259,7 +299,9 @@ show_plan() {
 	else
 		printf '  • install Docker from get.docker.com\n'
 	fi
-	if [ "$WITH_GVISOR" = 1 ]; then
+	if [ "$WITH_GVISOR" = 1 ] && is_nixos; then
+		printf '  • check that gVisor %s, from the NixOS module, runs here\n' "$(nixos_field gvisor)"
+	elif [ "$WITH_GVISOR" = 1 ]; then
 		printf '  • install gVisor %s, and add it to Docker as the runtime runsc\n' "$GVISOR_VERSION"
 	fi
 	if id "$SSH_USER" >/dev/null 2>&1; then
@@ -388,7 +430,9 @@ install_gvisor() {
 		gvisor_failed "gVisor needs a kernel with 4 KB memory pages, and this one has $(getconf PAGESIZE) bytes."
 		return
 	fi
-	if ! gvisor_ready; then
+	if is_nixos; then
+		GVISOR_VERSION="$(nixos_field gvisor)"
+	elif ! gvisor_ready; then
 		if ! command -v zstd >/dev/null 2>&1 && ! run_logged "Installing zstd, to unpack gVisor" install_zstd; then
 			gvisor_failed "zstd is missing and couldn't be installed." "Install it with your package manager. The log is in $LOG_FILE."
 			return
@@ -448,7 +492,7 @@ install_gvisor() {
 		printf '%s\n' "$out" >>"$LOG_FILE"
 		gvisor_failed "gVisor is installed, but a container didn't start in it: $(printf '%s\n' "$out" | grep -m 1 -i error || printf '%s' "$out" | head -n 1)" \
 			"If SELinux is on in Docker (selinux-enabled), that's the likely reason: gVisor doesn't support it." \
-			"Docker still lists it, so take runsc out of /etc/docker/daemon.json unless you fix it."
+			"Docker still lists it, so take $(is_nixos && echo "services.docktrine.node.gvisor out of your configuration" || echo "runsc out of /etc/docker/daemon.json") unless you fix it."
 		return
 	fi
 	ok "gVisor $GVISOR_VERSION is installed: apps can have sandbox: gvisor here"
@@ -517,6 +561,30 @@ install_sshd() {
 	fi
 }
 
+# sshd_config: what sshd goes by, one setting per line, for Docktrine's user
+# where it can tell. OpenSSH 10 writes the names as HostKey, older ones as
+# hostkey: here they're always in lower case.
+sshd_config() {
+	{ "$SSHD" -T -C "user=$SSH_USER,host=docktrine,addr=127.0.0.1" 2>/dev/null || "$SSHD" -T 2>/dev/null || true; } |
+		awk '{ name = $1; sub(/^[^ ]+/, ""); print tolower(name) $0 }'
+}
+
+# host_keys: the public keys sshd answers with, one per line. Its
+# configuration says where they are; if it can't be read, they're looked for
+# in the usual place.
+host_keys() {
+	local key found=""
+	while read -r key; do
+		if [ -r "$key.pub" ]; then
+			awk 1 "$key.pub" # ends the line if the file doesn't
+		else
+			ssh-keygen -y -P "" -f "$key" 2>/dev/null </dev/null || continue
+		fi
+		found=1
+	done < <(sshd_config | awk '$1 == "hostkey" { print $2 }')
+	[ -n "$found" ] || awk 1 /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+}
+
 setup_sshd() {
 	find_sshd
 	if [ -z "$SSHD" ]; then
@@ -527,7 +595,7 @@ setup_sshd() {
 		[ -n "$SSHD" ] || die "Installed openssh-server but can't find sshd."
 	fi
 	# sshd won't start without host keys (some images ship none)
-	if ! ls /etc/ssh/ssh_host_*_key.pub >/dev/null 2>&1; then
+	if [ -z "$(host_keys)" ]; then
 		ssh-keygen -A >>"$LOG_FILE" 2>&1 || die "Couldn't create this machine's SSH host keys." "See $LOG_FILE."
 	fi
 	# Debian names the service ssh, others sshd; Ubuntu starts it from
@@ -552,7 +620,7 @@ setup_sshd() {
 	fi
 
 	local config
-	config="$("$SSHD" -T -C "user=$SSH_USER,host=docktrine,addr=127.0.0.1" 2>/dev/null || "$SSHD" -T 2>/dev/null || true)"
+	config="$(sshd_config)"
 	SSH_PORT="$(printf '%s\n' "$config" | awk '$1 == "port" { print $2; exit }')"
 	SSH_PORT="${SSH_PORT:-22}"
 
@@ -563,7 +631,11 @@ setup_sshd() {
 	allow_groups="$(printf '%s\n' "$config" | awk '$1 == "allowgroups" { $1 = ""; print }')"
 	if [ -n "$allow_users" ] && ! printf '%s\n' $allow_users | grep -qx "$SSH_USER"; then
 		warn "sshd only lets in: $allow_users"
-		info "Add $SSH_USER to AllowUsers in /etc/ssh/sshd_config and reload sshd, or Docktrine can't connect."
+		if is_nixos; then
+			info "Add $SSH_USER to services.openssh.settings.AllowUsers and run nixos-rebuild switch, or Docktrine can't connect."
+		else
+			info "Add $SSH_USER to AllowUsers in /etc/ssh/sshd_config and reload sshd, or Docktrine can't connect."
+		fi
 	fi
 	if [ -n "$allow_groups" ] && ! id -nG "$SSH_USER" | tr ' ' '\n' | grep -qxF -f <(printf '%s\n' $allow_groups); then
 		warn "sshd only lets in the groups: $allow_groups"
@@ -571,7 +643,11 @@ setup_sshd() {
 	fi
 	if printf '%s\n' "$config" | grep -qx 'pubkeyauthentication no'; then
 		warn "sshd has PubkeyAuthentication off, so Docktrine's key won't work."
-		info "Set PubkeyAuthentication yes in /etc/ssh/sshd_config and reload sshd."
+		if is_nixos; then
+			info "Take PubkeyAuthentication out of services.openssh.settings and run nixos-rebuild switch."
+		else
+			info "Set PubkeyAuthentication yes in /etc/ssh/sshd_config and reload sshd."
+		fi
 	fi
 	ok "SSH server is listening on port $SSH_PORT"
 }
@@ -593,6 +669,8 @@ detect_firewall() {
 	[ "$NO_FIREWALL" -eq 1 ] && return 0
 	# Over WireGuard the node dials out: nothing to let in
 	[ "$NETWORK" = 1 ] && return 0
+	# NixOS's firewall lets SSH in by default, and Docker's ports don't cross it
+	is_nixos && return 0
 	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
 		FIREWALL="ufw"
 		FIREWALL_NAME="ufw"
@@ -680,6 +758,12 @@ open_port() {
 }
 
 setup_firewall() {
+	if is_nixos && [ "$NETWORK" != 1 ] && [ "$NO_FIREWALL" -eq 0 ]; then
+		[ -z "$FIREWALL_FROM" ] || info "--firewall-from does nothing on NixOS: its firewall is set in its configuration."
+		if [ "$(nixos_field ssh)" = closed ]; then
+			info "services.openssh.openFirewall is off. Docktrine signs in from ${FIREWALL_FROM:-the gateway}, so port $SSH_PORT must be open to it in networking.firewall."
+		fi
+	fi
 	[ -n "$FIREWALL" ] || return 0
 	if [ -z "$FIREWALL_SOURCES" ]; then
 		if [ -z "$FIREWALL_FROM" ] && [ "$NO_FIREWALL" -eq 0 ]; then
@@ -740,7 +824,7 @@ setup_wireguard() {
 				--cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges \
 				--read-only --tmpfs /run:mode=755,size=1m \
 				--restart unless-stopped --label docktrine.role=wg \
-				--log-opt max-size=10m --log-opt max-file=3 \
+				--log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
 				-v docktrine-wg-data:/var/lib/docktrine-wg "${tun[@]}" "$WG_IMAGE" >>"$LOG_FILE" 2>&1 ||
 				die "Couldn't start $WG_CONTAINER." "See $LOG_FILE."
 		fi
@@ -837,9 +921,9 @@ join() {
 		printf '%s\n' "$skip" | grep -qxF "$addr" && continue
 		args+=(--data-urlencode "address=$addr")
 	done < <(local_addresses)
-	for key in /etc/ssh/ssh_host_*_key.pub; do
-		[ -r "$key" ] && args+=(--data-urlencode "host_key=$(cat "$key")")
-	done
+	while read -r key; do
+		[ -n "$key" ] && args+=(--data-urlencode "host_key=$key")
+	done < <(host_keys)
 	local url="$DOCKTRINE_URL/api/join/$JOIN_TOKEN"
 	if [ "$NETWORK" = 1 ]; then
 		url="$url/network"
@@ -904,11 +988,13 @@ main() {
 	parse_args "$@"
 	check_system
 	if [ "$ONLY_GVISOR" = 1 ]; then
+		check_nixos
 		docker_ready || die "Docker isn't running on this machine, so it isn't a node yet." "Get a join command in Docktrine: Nodes > Add node."
 		install_gvisor
 		return
 	fi
 	fetch_join
+	check_nixos
 	detect_firewall
 	show_plan
 	install_docker

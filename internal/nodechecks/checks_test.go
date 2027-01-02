@@ -115,6 +115,8 @@ func TestKernels(t *testing.T) {
 		"#1 SMP PREEMPT_DYNAMIC Thu, 03 Dec 2026 11:32:04 +0000":      "2026-12-03",
 		"#1 SMP PREEMPT_DYNAMIC Tue Nov  4 08:11:20 EST 2025":         "2025-11-04",
 		"#1-NixOS SMP PREEMPT_DYNAMIC Tue Jan  1 00:00:00 UTC 1980":   "",
+		"#1-NixOS SMP PREEMPT_DYNAMIC @1798600000":                    "2026-12-30",
+		"#1-NixOS SMP PREEMPT_DYNAMIC @315532800":                     "",
 		"#1 SMP": "",
 	} {
 		got := ""
@@ -273,6 +275,27 @@ func TestSilentNodeIsUnknown(t *testing.T) {
 	for _, c := range table.judge(Facts{Err: errors.New("away")}, &s, &g, now) {
 		if c.Status != Unknown && c.ID != "minimum" && c.ID != "secrets-key" {
 			t.Errorf("%+v", c)
+		}
+	}
+}
+
+func TestNixOSFixes(t *testing.T) {
+	f, s, _ := good()
+	f.Options, f.Label, f.Warnings = nil, "", []string{"API is accessible on http://0.0.0.0:2375"}
+	for _, os := range []string{"Ubuntu 24.04.3 LTS", "NixOS 26.11 (Zokor)"} {
+		f.OS = os
+		seen := 0
+		for _, c := range table.judge(f, &s, nil, now) {
+			if nixosFixes[c.ID] == "" {
+				continue
+			}
+			seen++
+			if got, want := c.Fix == nixosFixes[c.ID], strings.HasPrefix(os, "NixOS"); got != want {
+				t.Errorf("%s, %s: %q", os, c.ID, c.Fix)
+			}
+		}
+		if seen != len(nixosFixes) {
+			t.Errorf("%s: %d checks", os, seen)
 		}
 	}
 }

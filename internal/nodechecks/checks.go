@@ -53,6 +53,8 @@ type Facts struct {
 	// Its Docker doesn't answer
 	Err error
 
+	// As Docker says it, e.g. "Ubuntu 24.04.3 LTS"
+	OS     string
 	Docker string
 	// The build is Docker's own, not a distribution's
 	DockerOwn bool
@@ -135,6 +137,13 @@ func (t versionTable) judge(f Facts, setup *Setup, gateway *Gateway, now time.Ti
 			t.versionCheck("runc", "runc", f.Runc, t.Runc, true, !f.DockerOwn, now),
 			apiCheck(f), seccompCheck(f), labelCheck(f), kernelCheck(f, now), rebootCheck(f))
 	}
+	if strings.HasPrefix(f.OS, "NixOS") {
+		for i, c := range out {
+			if fix := nixosFixes[c.ID]; fix != "" && c.Fix != "" {
+				out[i].Fix = fix
+			}
+		}
+	}
 	if setup != nil {
 		out = append(out, setupChecks(*setup)...)
 	}
@@ -142,6 +151,15 @@ func (t versionTable) judge(f Facts, setup *Setup, gateway *Gateway, now time.Ti
 		out = append(out, gatewayChecks(f, *gateway)...)
 	}
 	return out
+}
+
+// NixOS writes the files that the other fixes name from its configuration
+var nixosFixes = map[string]string{
+	"docker-api": "Remove the tcp:// address from virtualisation.docker (listenOptions, or hosts in daemon.settings) in the node's NixOS configuration, and run nixos-rebuild switch. Docktrine reaches a node over SSH.",
+	"seccomp":    "Remove seccomp-profile from virtualisation.docker.daemon.settings in the node's NixOS configuration and run nixos-rebuild switch, which restarts Docker. If it isn't there, the kernel lacks CONFIG_SECCOMP_FILTER.",
+	// Docker looks for /sbin/apparmor_parser, which NixOS doesn't have, and
+	// without it gives containers no profile
+	"lsm": "There's nothing to do: on NixOS, Docker doesn't put containers under AppArmor, also with security.apparmor.enable on.",
 }
 
 // APIWarnings are the ones Docker gives about its API being open to the

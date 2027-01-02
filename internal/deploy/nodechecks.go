@@ -67,7 +67,7 @@ func ReadNode(ctx context.Context, server *database.Server) nodechecks.Facts {
 		f.Err = err
 		return f
 	}
-	f.Docker, f.Options, f.Warnings = info.ServerVersion, info.SecurityOptions, info.Warnings
+	f.OS, f.Docker, f.Options, f.Warnings = info.OperatingSystem, info.ServerVersion, info.SecurityOptions, info.Warnings
 	if v, err := cli.ServerVersion(ctx); err == nil {
 		f.DockerOwn = strings.HasPrefix(v.Platform.Name, "Docker Engine")
 		for _, c := range v.Components {

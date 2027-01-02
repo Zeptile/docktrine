@@ -134,7 +134,9 @@ working. When you no longer need it:
   (the old address doesn't answer) and leaves the node on the network. On a
   node with firewalld, removing SSH from its zone blocks it in the tunnel
   too: first put `wg0` in the trusted zone (`firewall-cmd --permanent
-  --zone=trusted --add-interface=wg0 && firewall-cmd --reload`). The
+  --zone=trusted --add-interface=wg0 && firewall-cmd --reload`). On
+  [NixOS](../deploy/README.md#nixos), set `services.openssh.openFirewall =
+  false;`: the module keeps SSH open in the tunnel. The
   agent's own rules still let in only Docktrine and the gateway.
 - **The ingress's public port:** a node that moved still publishes it where
   it did before. Reinstalling the ingress (`docktrine nodes ingress <node>

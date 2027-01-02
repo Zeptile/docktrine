@@ -435,7 +435,8 @@ environments:
 - Deploying the list with a port less closes it again, and cuts what's open.
 - It needs [host access](access.md#host-access) (`apps.deploy_host`) to deploy.
 - It opens nothing in the node's own firewall. If ufw refuses the port, allow
-  it there too.
+  it there too. NixOS's firewall is on by default: add the port to
+  `networking.firewall.allowedTCPPorts` (or `allowedUDPPorts`).
 - To reach another app, use [`uses:`](#private-services) instead.
 
 ## Managed databases
@@ -573,7 +574,8 @@ containers don't start fails as usual, and says that gVisor may be why. Use
 already: `docktrine security try shop production default --sandbox gvisor`.
 
 - **The node needs gVisor:** `sudo bash install-node.sh --with-gvisor` on it
-  ([Add nodes](../deploy/README.md#gvisor)). A deploy to a node without it is
+  ([Add nodes](../deploy/README.md#gvisor)), or the module's option on
+  [NixOS](../deploy/README.md#nixos). A deploy to a node without it is
   refused, the preflight checks say so before, and
   [replicas](#replicas) are only placed on nodes that have it.
 - **In compose apps** it's for every service, or for some with `services`.
