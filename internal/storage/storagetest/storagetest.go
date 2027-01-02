@@ -41,6 +41,8 @@ func Run(t *testing.T, open func(t *testing.T) storage.Store) {
 		{"writing and deleting side by side", sideBySide},
 		{"only if it isn't there", putNew},
 		{"sweeping", sweeping},
+		{"links", links},
+		{"an upload in parts", inParts},
 	} {
 		t.Run(test.name, func(t *testing.T) { test.run(t, open(t)) })
 	}
@@ -294,7 +296,7 @@ func names(t *testing.T, s storage.Store) {
 	good := []string{
 		"A-z_0.9",
 		strings.Repeat("d", 255),
-		strings.Repeat(strings.Repeat("e", 127)+"/", 7) + strings.Repeat("e", 128),
+		strings.Repeat(strings.Repeat("e", 99)+"/", 3) + strings.Repeat("e", 100),
 		"self/0000000001-ab/0000/0000000000000001-0000000000000002.ltx",
 	}
 	for _, name := range good {
@@ -306,7 +308,7 @@ func names(t *testing.T, s storage.Store) {
 	for _, name := range []string{
 		"", "/", "/a", "a/", "a//b", ".", "..", "../a", "a/../b", "a/..", ".a", "a/.b",
 		"a b", "a\\b", "a\x00b", "a\nb", "ä", "a%2fb", "a+b", "a:b", "a?b", "a*",
-		strings.Repeat("a", 256), strings.Repeat("a/", 512) + "a",
+		strings.Repeat("a", 256), strings.Repeat("a/", 200) + "a",
 	} {
 		what := fmt.Sprintf(" %.20q", name)
 		wantErr(t, "Put"+what, s.Put(t.Context(), name, 1, plain([]byte("x"))), storage.ErrName)

@@ -6,8 +6,9 @@
 //	objects check -s3 http://172.30.0.12:3900/bucket -list written
 //	objects put   -dir /data/files -list - -count 1000
 //	objects put   -disk /data/files -list - -count 1000
+//	objects put   -outside http://172.30.0.11:3900/bucket -list - -count 1000
 //
-// -dir writes files in the simplest way, -disk as Docktrine does
+// -s3 and -dir write in the simplest way, -outside and -disk as Docktrine does
 // (internal/storage), encrypted with -encrypt PASSPHRASE.
 //
 // An object goes on the list only once the store has confirmed it, so
@@ -55,14 +56,15 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "put" && args[0] != "check") {
-		return errors.New("use: objects put|check (-s3 URL/BUCKET | -dir DIRECTORY | -disk DIRECTORY) -list FILE; -h shows the rest")
+		return errors.New("use: objects put|check (-s3 URL/BUCKET | -outside URL/BUCKET | -dir DIRECTORY | -disk DIRECTORY) -list FILE; -h shows the rest")
 	}
 	f := flag.NewFlagSet("objects "+args[0], flag.ContinueOnError)
 	f.SetOutput(stderr)
 	s3URL := f.String("s3", "", "the store's address and the bucket: http://host:port/bucket")
 	dir := f.String("dir", "", "a directory, in place of S3")
 	disk := f.String("disk", "", "a directory that exists, used through Docktrine's own storage code")
-	passphrase := f.String("encrypt", "", "with -disk: encrypt the objects, with a key made from this")
+	outside := f.String("outside", "", "as -s3, used through Docktrine's own storage code: it tries again after a failure")
+	passphrase := f.String("encrypt", "", "with -disk or -outside: encrypt the objects, with a key made from this")
 	list := f.String("list", "", "the list of checksums; - is standard output (put) or input (check)")
 	parallel := f.Int("parallel", 4, "how many objects at the same time")
 	timeout := f.Duration("timeout", 30*time.Second, "how long one object may take")
@@ -88,10 +90,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return fmt.Errorf("don't know what %q is for", f.Arg(0))
 	case *list == "":
 		return errors.New("-list is missing")
-	case given(*s3URL, *dir, *disk) != 1:
-		return errors.New("give one of -s3, -dir and -disk")
-	case *passphrase != "" && *disk == "":
-		return errors.New("-encrypt only goes with -disk")
+	case given(*s3URL, *outside, *dir, *disk) != 1:
+		return errors.New("give one of -s3, -outside, -dir and -disk")
+	case *passphrase != "" && *disk == "" && *outside == "":
+		return errors.New("-encrypt only goes with -disk and -outside")
 	case *parallel < 1:
 		return errors.New("-parallel must be at least 1")
 	}
@@ -101,6 +103,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	switch {
 	case *s3URL != "":
 		s, err = newS3(*s3URL)
+	case *outside != "":
+		s, err = newOutside(*outside, *passphrase)
 	case *disk != "":
 		s, err = newDisk(*disk, *passphrase)
 	}

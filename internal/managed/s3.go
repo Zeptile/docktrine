@@ -5,10 +5,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/url"
@@ -18,6 +16,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/storage"
 )
 
 // S3 is a second place for snapshots and the log, which outlives the node.
@@ -99,20 +98,9 @@ func checkS3(s *S3) error {
 		return invalid("the encryption key has 64 digits and letters from a to f")
 	}
 	if s.CACert != "" {
-		block, rest := pem.Decode([]byte(s.CACert))
-		if block == nil || block.Type != "CERTIFICATE" || len(s.CACert) > 64<<10 {
-			return invalid("the certificate has to be PEM, beginning with -----BEGIN CERTIFICATE-----")
-		}
-		clean := ""
-		for ; block != nil; block, rest = pem.Decode(rest) {
-			// No private key that came along
-			if block.Type != "CERTIFICATE" {
-				return invalid("the certificate's file has more than certificates in it: %s", strings.ToLower(block.Type))
-			}
-			if _, err := x509.ParseCertificate(block.Bytes); err != nil {
-				return invalid("the certificate can't be read: %w", err)
-			}
-			clean += string(pem.EncodeToMemory(&pem.Block{Type: block.Type, Bytes: block.Bytes}))
+		clean, err := storage.CheckCA(s.CACert)
+		if err != nil {
+			return &InvalidError{err}
 		}
 		s.CACert = clean
 	}

@@ -56,6 +56,7 @@ made once for each Docktrine, so two can share a bucket.
 | `<install>/streams/<uid>/<level>/<from>-<to>.ltx` | An app's stream, in Litestream's own layout | yes |
 | `<install>/backups/<uid>/<n>` | One archive of a backup | yes |
 | `<install>/backups/<uid>/list` | The archives with size and checksum. **Written last:** without it there is no backup | yes |
+| `check/<random>/…` | What trying a destination writes. Removed at the end | no |
 | `<install>/images/<sha256\|sha512>/<ab>/<digest>` | An image's content | outside only |
 | `<install>/copies/<bucket uid>/<name hash>/<version>` | A file of an app's bucket ([outside copy](#the-outside-copy)) | yes |
 
@@ -143,8 +144,8 @@ finds the second for Docktrine's own copy.
 
 One interface, `Store` in `internal/storage`: `Put(name, size, reader)`,
 `Get(name, from, to)`, `Stat`, `List(prefix, after)`, `Delete(names)`, `Sweep` for
-what unfinished writes left, and, where there is one, `PutNew` and, from the steps
-that need them, `Link(name, method, for how long)` and uploads in parts. What each
+what unfinished writes left, and, where there is one, `PutNew`, `Link(name,
+method, for how long)` and uploads in parts, also with a link for each part. What each
 must do is written there, and `internal/storage/storagetest` tests it on every
 backend. `Encrypted` is a `Store` around any of them, for the objects of one
 install.
@@ -180,7 +181,20 @@ What each use needs, as `Needs` in the same package says:
 - **The disk of a node** is reached through Docker, as backups are today: a
   helper container writes what Docktrine hands it. No port is opened. Docktrine
   passes the data from one node to the other, already encrypted.
-- Uploads that weren't finished are ended after a day, by Docktrine.
+- **A server that isn't there or too busy says nothing about what it can do:** then
+  the trial fails as a whole. Whatever the trial didn't see, Docktrine doesn't ask
+  for later, even where the server would say yes.
+- **A yes to the second try isn't trusted.** When the first request to put an
+  upload together got no answer, Docktrine looks for the object after the second. A
+  server that was killed in between said 200 and had none.
+- **Names have at most 400 characters.** Garage takes 479 with its index in LMDB,
+  and answers 503 to longer ones, so a file of an app with such a name can't be in
+  a bucket of the cluster.
+- **Links can't be taken back,** and one for writing works until it runs out, also
+  after the object is there. So they are short.
+- Uploads that weren't finished are ended after a day without a new part, by
+  Docktrine, and only below the destination's folder. Without one given, the folder
+  is `docktrine`.
 
 ## Tables
 
