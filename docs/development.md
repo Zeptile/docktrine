@@ -43,6 +43,7 @@ go test ./...
 | `internal/npm` | Nginx Proxy Manager API client |
 | `internal/secrets` | Secret encryption |
 | `internal/database` | SQLite storage |
+| `internal/storage` | Where backups, streams and images are kept: one interface, its backends, and the test suite they share |
 | `web` | Svelte UI; its pages are built from [shared parts](ui.md) |
 | `deploy` | Running Docktrine on the gateway |
 
@@ -90,6 +91,17 @@ it twice at once, unless each run has other tests (`-run
 For power cuts, full disks, slow links and a check of what was lost, there is
 the [storage test bed](../scripts/storage-bed/README.md): three to five nodes,
 as containers or virtual machines.
+
+Every backend of `internal/storage` runs the suite in `storagetest`, and its own
+tests only add what is special about it. `DOCKTRINE_STORAGE_TEST_DIR=/some/disk`
+runs the local disk's on another file system than the one of `/tmp`. To run out
+of room, give it a small one:
+
+```sh
+CGO_ENABLED=0 go test -c -o /tmp/storage.test ./internal/storage
+docker run --rm --tmpfs /small:size=8m -e DOCKTRINE_STORAGE_FULL_TEST=/small \
+  -v /tmp/storage.test:/t:ro alpine /t -test.run TestDiskFull -test.v
+```
 
 The pages are in `web/src/lib/components/databases`, and what they say of a
 database's state in `web/src/lib/databases.ts`. How they are

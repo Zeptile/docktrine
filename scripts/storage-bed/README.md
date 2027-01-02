@@ -68,6 +68,9 @@ keeps the list here when the node is about to die:
 bed.sh on 1 objects put -dir /data/files -sync -list - -for 60s >written
 ```
 
+`-disk` uses a directory too, but through Docktrine's own code for it
+(`internal/storage`). The directory must exist.
+
 ## Garage and SeaweedFS
 
 [`engines.sh`](engines.sh) starts either on a bed of virtual machines, with

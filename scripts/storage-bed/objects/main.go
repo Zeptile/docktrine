@@ -5,6 +5,10 @@
 //	objects put   -s3 http://172.30.0.11:3900/bucket -list written -for 60s
 //	objects check -s3 http://172.30.0.12:3900/bucket -list written
 //	objects put   -dir /data/files -list - -count 1000
+//	objects put   -disk /data/files -list - -count 1000
+//
+// -dir writes files in the simplest way, -disk as Docktrine does
+// (internal/storage).
 //
 // An object goes on the list only once the store has confirmed it, so
 // everything listed must be there, whatever happened since. One that got no
@@ -51,12 +55,13 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(args) == 0 || (args[0] != "put" && args[0] != "check") {
-		return errors.New("use: objects put|check (-s3 URL/BUCKET | -dir DIRECTORY) -list FILE; -h shows the rest")
+		return errors.New("use: objects put|check (-s3 URL/BUCKET | -dir DIRECTORY | -disk DIRECTORY) -list FILE; -h shows the rest")
 	}
 	f := flag.NewFlagSet("objects "+args[0], flag.ContinueOnError)
 	f.SetOutput(stderr)
 	s3URL := f.String("s3", "", "the store's address and the bucket: http://host:port/bucket")
 	dir := f.String("dir", "", "a directory, in place of S3")
+	disk := f.String("disk", "", "a directory that exists, used through Docktrine's own storage code")
 	list := f.String("list", "", "the list of checksums; - is standard output (put) or input (check)")
 	parallel := f.Int("parallel", 4, "how many objects at the same time")
 	timeout := f.Duration("timeout", 30*time.Second, "how long one object may take")
@@ -82,18 +87,22 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return fmt.Errorf("don't know what %q is for", f.Arg(0))
 	case *list == "":
 		return errors.New("-list is missing")
-	case (*s3URL == "") == (*dir == ""):
-		return errors.New("give either -s3 or -dir")
+	case given(*s3URL, *dir, *disk) != 1:
+		return errors.New("give one of -s3, -dir and -disk")
 	case *parallel < 1:
 		return errors.New("-parallel must be at least 1")
 	}
 
 	var s store = dirStore{path: *dir, sync: *sync}
-	if *s3URL != "" {
-		var err error
-		if s, err = newS3(*s3URL); err != nil {
-			return err
-		}
+	var err error
+	switch {
+	case *s3URL != "":
+		s, err = newS3(*s3URL)
+	case *disk != "":
+		s, err = newDisk(*disk)
+	}
+	if err != nil {
+		return err
 	}
 
 	if args[0] == "check" {
@@ -126,6 +135,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	p.parallel, p.timeout = *parallel, *timeout
 	return put(s, p, out, stderr)
+}
+
+func given(values ...string) (n int) {
+	for _, v := range values {
+		if v != "" {
+			n++
+		}
+	}
+	return n
 }
 
 type putOptions struct {
