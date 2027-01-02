@@ -33,6 +33,8 @@ type PreflightRequest struct {
 	Variables map[string]string `json:"variables,omitempty"`
 	// The deploy's security:, if it names one; else the environment's is kept
 	Security *manifest.Security `json:"security,omitempty"`
+	// The deploy's resources:
+	Resources *manifest.Resources `json:"resources,omitempty"`
 	// It's a compose app
 	Stack bool `json:"stack,omitempty"`
 	// What the compose file gives beyond each profile, from inspecting the
@@ -117,6 +119,9 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 
 	req.Variables = withDefaults(req.Variables)
 	resourceChecks(req, server.Name, info.cpus, info.memMB, info.version, add)
+	if c := limitsCheck(req, server.Name, info.cpus, info.memMB); c != nil {
+		add(*c)
+	}
 	if sandbox {
 		add(sandboxCheck(server.Name, info.noSandbox))
 	}

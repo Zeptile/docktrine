@@ -161,6 +161,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
+	if err := checkNodeCPUs(ctx, cli, t, log); err != nil {
+		return err
+	}
+
 	bridge, err := ensureNetworkOn(ctx, t)
 	if err != nil {
 		return err
@@ -202,6 +206,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	}
 	resolved, err := resolveStack(ctx, environ, base, root, nodeDir, func(doc map[string]any) error {
 		if err := t.secureStack(doc, services, log); err != nil {
+			return err
+		}
+		if err := t.limitStack(doc, services, log); err != nil {
 			return err
 		}
 		return d.recordGives(t, doc)

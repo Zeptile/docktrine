@@ -387,6 +387,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
+	apps.Get("/:app/:env/usage", onEnv(access.AppsView), handler.GetAppUsage)
 	apps.Get("/:app/:env/findings", onEnv(access.AppsView), handler.GetEnvironmentFindings)
 	// Deploy holds: accepting a risk takes the same permission as the
 	// deploy it lets through; who, why and until when are audited

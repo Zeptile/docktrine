@@ -34,6 +34,7 @@ environments:
       - data:/app/data         # named volume, kept across deploys
     healthcheck: /healthz
     command: ["node", "server.js", "--cluster"]
+    resources: { memory: 512MB, cpus: 1.5 }   # the most it may use
 
   preview:                     # optional, see "Preview environments"
     node: onsite
@@ -61,10 +62,45 @@ environments:
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
 | `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). |
+| `resources` | The most memory and CPU it may use: `memory`, `cpus`; for compose apps, by service. See [Memory and CPU](#memory-and-cpu). |
 | `host_ports` | Ports of the node itself that the app opens, like `[9100/tcp]`. See [The node's ports](#the-nodes-ports). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
 Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
+
+## Memory and CPU
+
+`resources` caps what an app may use, so that it can't starve what else runs
+on the node:
+
+```yaml
+    resources:
+      memory: 512MB      # or 2GB, 1.5GB: powers of 1024, at least 6MB
+      cpus: 1.5          # CPUs' worth of time, at least 0.01
+```
+
+Compose apps set it by service. It replaces the limit the compose file gives
+that service; the others keep theirs:
+
+```yaml
+    resources:
+      services:
+        web: { memory: 512MB }
+        worker: { memory: 2GB, cpus: 2 }
+```
+
+- Past its memory a container is killed and starts again. At its CPUs it only
+  slows down. Where the node has swap, it may also swap as much again as its
+  memory limit: Docker's default.
+- Each part left out has no limit, also when an earlier deploy had one.
+- They're limits, not reservations: nothing is set aside, and where
+  [replicas](#replicas) go doesn't depend on them. Each replica has them in full.
+- More CPUs than the node has are refused before anything stops. More memory
+  than it has only gets a note in the deploy log.
+- A new version that runs out of memory while it starts fails its deploy, and
+  the old one keeps serving.
+- The environment's page shows what each container uses, of how much it may.
+  Previews take the `preview` environment's.
 
 ## Publishing ports
 

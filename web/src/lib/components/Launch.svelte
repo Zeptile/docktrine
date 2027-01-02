@@ -48,6 +48,8 @@
   import AppIcon from "./ui/AppIcon.svelte";
   import ProfileForm from "./security/ProfileForm.svelte";
   import { envHref, tidy } from "$lib/security";
+  import Limits from "./launch/Limits.svelte";
+  import { describeLimits, fromResources, limitProblems, toResources, type LimitRow } from "$lib/resources";
 
   interface Props {
     // Both set: configure this existing environment instead of launching
@@ -131,6 +133,10 @@
   let securityBefore = $state.raw<SecurityProfile | null>(null);
   let showSecurity = $state(false);
   let sentSecurity = $derived(tidy(kind === "image" ? { ...security, services: undefined } : security));
+
+  // The most memory and CPU it may use; a stack has a line per service
+  let limits = $state<LimitRow[]>(fromResources(undefined, false));
+  let resources = $derived(toResources(limits, kind !== "image"));
 
   // Image only
   let volumes = $state<{ source: string; target: string }[]>([]);
@@ -245,6 +251,7 @@
       beyond: kind !== "image" ? stack?.beyond : undefined,
       sandbox: kind !== "image" ? stack?.sandbox : undefined,
       security: sentSecurity,
+      resources: limitProblems(limits, kind !== "image").length ? undefined : resources,
     };
   });
 
@@ -284,6 +291,7 @@
         if (row && !row.value && !row.stored && !row.stack?.has_default) p.push(`Set ${name}, which the setup command uses.`);
       }
     }
+    p.push(...limitProblems(limits, kind !== "image"));
     if (backupKeep !== null && (backupKeep < 1 || backupKeep > 100 || !Number.isInteger(backupKeep)))
       p.push("Keep between 1 and 100 backups.");
     if (failedChecks.length && !launchAnyway)
@@ -351,6 +359,7 @@
     backupKeep = spec.backup?.keep || null;
     // What a deploy that names none gets, which isn't always what runs
     security = securityBefore = detail.environment.security ?? spec.security ?? { profile: "docker" };
+    limits = fromResources(spec.resources, !spec.image);
     const storedKeys = new Set(stored.map((s) => s.key));
     rows = [
       ...Object.entries(spec.env ?? {}).map(([key, value]) => newRow({ key, value })),
@@ -477,6 +486,7 @@
     preset = p;
     browsing = false;
     kind = p.kind;
+    limits = fromResources(undefined, kind !== "image");
     appName = p.id;
     nameTouched = true;
     if (p.kind === "image") {
@@ -531,6 +541,7 @@
     showAdvanced = false;
     security = { profile: "default" };
     showSecurity = false;
+    limits = fromResources(undefined, false);
   }
 
   function startBlank() {
@@ -554,6 +565,7 @@
     if (!portTouched) port = null;
     service = "";
     security = { ...security, services: undefined };
+    limits = fromResources(undefined, k !== "image");
     if (sourceKey.split(":").slice(1).join(":").trim()) inspect();
   }
 
@@ -591,6 +603,7 @@
       node,
       origin: "ui",
       security: sentSecurity,
+      resources,
     };
     const running = editing ? current?.spec : undefined;
     if (running) {
@@ -741,6 +754,14 @@
         <p class="hint">Trying it first is safer: a deploy doesn't watch it, and doesn't go back by itself later. <a class="text-link hover:underline" href={envHref(editApp!, editEnv!, "security/try")}>Try it</a></p>
       {/if}
     </div>
+  {/if}
+{/snippet}
+
+{#snippet limitsBody()}
+  {#if kind !== "image" && !stackServices.length && !limits.length}
+    <p class="text-sm text-muted-foreground">{kind === "git" ? "Read the repository first, to pick its services." : "Paste the compose file first, to pick its services."}</p>
+  {:else}
+    <Limits bind:rows={limits} services={kind === "image" ? undefined : stackServices} />
   {/if}
 {/snippet}
 
@@ -1300,10 +1321,12 @@
         {@render section(5, "Storage and startup", null, advanced)}
       {/if}
 
-      {@render section(kind === "compose" ? 5 : 6, "Security", "What its containers may do.", securityBody)}
+      {@render section(kind === "compose" ? 5 : 6, "Memory and CPU", "The most it may use, so that it can't starve what else runs on the node.", limitsBody)}
+
+      {@render section(kind === "compose" ? 6 : 7, "Security", "What its containers may do.", securityBody)}
 
       {#if kind !== "git"}
-        {@render section(kind === "image" ? 7 : 6, "Backups", null, backups)}
+        {@render section(kind === "image" ? 8 : 7, "Backups", null, backups)}
       {/if}
     </div>
 
@@ -1343,6 +1366,14 @@
             {/each}
           </dd>
         </div>
+        {#if resources}
+          <div>
+            <dt class="text-[13px] text-muted-foreground">Uses at most</dt>
+            {#if resources.services}
+              {#each Object.entries(resources.services) as [name, own] (name)}<dd class="mt-0.5 [overflow-wrap:anywhere]">{name}: {describeLimits(own)}</dd>{/each}
+            {:else}<dd class="mt-0.5">{describeLimits(resources)}</dd>{/if}
+          </div>
+        {/if}
         {#if kind === "git" && setupCommand.trim()}
           <div>
             <dt class="text-[13px] text-muted-foreground">First</dt>

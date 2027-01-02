@@ -1644,6 +1644,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/apps/{app}/{env}/usage": {
+            "get": {
+                "description": "The memory and CPU each of its containers on its node uses now, and may use. Takes a second or two",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Measure an environment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/deploy.ContainerUse"
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/audit": {
             "get": {
                 "description": "Newest first. Filters: actor_id, actor, action (exact, or a category ending in \".\" like \"user.\"), outcome (ok, denied, failed), target, q (free text), since and until (RFC 3339), before (an event id, for the next page), limit (default 100, at most 1000). Without audit.view, only your own events.",
@@ -12004,6 +12047,32 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.ContainerUse": {
+            "type": "object",
+            "properties": {
+                "cpu_limit": {
+                    "type": "number"
+                },
+                "cpus": {
+                    "description": "CPUs' worth of time over the last second: 0.5 is half of one",
+                    "type": "number"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "memory_bytes": {
+                    "description": "Left out when it isn't running, or couldn't be measured",
+                    "type": "integer"
+                },
+                "memory_limit_bytes": {
+                    "description": "0 for no limit",
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                }
+            }
+        },
         "deploy.ImageInfo": {
             "type": "object",
             "properties": {
@@ -12233,6 +12302,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/deploy.Requirements"
+                        }
+                    ]
+                },
+                "resources": {
+                    "description": "The deploy's resources:",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Resources"
                         }
                     ]
                 },
@@ -12746,8 +12823,15 @@ const docTemplate = `{
                 "build": {
                     "type": "boolean"
                 },
+                "cpus": {
+                    "type": "number"
+                },
                 "image": {
                     "type": "string"
+                },
+                "memory_bytes": {
+                    "description": "The limits the file itself gives it, where they can be read: 0 for none",
+                    "type": "integer"
                 },
                 "name": {
                     "type": "string"
@@ -19863,6 +19947,26 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.Resources": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "CPUs' worth of time, as 0.5 or 2",
+                    "type": "number"
+                },
+                "memory": {
+                    "description": "As 512MB or 2GB (powers of 1024)",
+                    "type": "string"
+                },
+                "services": {
+                    "description": "Compose apps: the limits of single services, by name. They replace\nthose of the compose file",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/manifest.Resources"
+                    }
+                }
+            }
+        },
         "manifest.Retries": {
             "type": "object",
             "properties": {
@@ -20123,6 +20227,14 @@ const docTemplate = `{
                 "replicas": {
                     "description": "Replicas wanted; 0 means one per pinned node, or 1",
                     "type": "integer"
+                },
+                "resources": {
+                    "description": "The most memory and CPU its containers may use; no limit when left out",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Resources"
+                        }
+                    ]
                 },
                 "routes": {
                     "description": "TCP and UDP ports on the load balancer",

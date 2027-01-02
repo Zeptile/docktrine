@@ -154,6 +154,15 @@ export interface SecurityProfile {
   services?: Record<string, SecurityProfile>;
 }
 
+// The most memory and CPU an app may use; no limit where left out
+export interface Resources {
+  // As 512MB or 2GB
+  memory?: string;
+  cpus?: number;
+  // Compose apps: each service's own, in place of the compose file's
+  services?: Record<string, Resources>;
+}
+
 export interface Spec {
   app: string;
   environment: string;
@@ -185,6 +194,7 @@ export interface Spec {
   routes?: unknown[];
   // The security profile; what a deployment ran with
   security?: SecurityProfile;
+  resources?: Resources;
   preview?: boolean;
   branch?: string;
   ttl?: string;
@@ -1630,6 +1640,18 @@ export interface ContainerStatus {
   deployment: number;
 }
 
+// What a container uses now and may use; a limit of 0 is none. Without
+// memory_bytes or cpus it isn't running, or couldn't be measured
+export interface ContainerUse {
+  id: string;
+  service?: string;
+  memory_limit_bytes: number;
+  cpu_limit: number;
+  memory_bytes?: number;
+  // 0.5 is half a CPU
+  cpus?: number;
+}
+
 export interface EnvironmentDetail {
   environment: Environment;
   deployments: Deployment[];
@@ -1666,6 +1688,9 @@ export interface StackService {
   image?: string;
   build?: boolean;
   ports: StackPort[];
+  // The compose file's own limits
+  memory_bytes?: number;
+  cpus?: number;
 }
 
 export interface StackVariable {
@@ -1726,6 +1751,7 @@ export interface PreflightRequest {
   // The stack runs a service in gVisor
   sandbox?: boolean;
   security?: SecurityProfile;
+  resources?: Resources;
 }
 
 export type CheckStatus = "ok" | "info" | "warning" | "failed";
@@ -3325,6 +3351,7 @@ export const api = {
 
     get: (app: string, env: string): Promise<EnvironmentDetail> =>
       request(`/apps/${enc(app)}/${enc(env)}`),
+    usage: (app: string, env: string): Promise<ContainerUse[]> => request(`/apps/${enc(app)}/${enc(env)}/usage`),
 
     findings: (app: string, env: string, f: FindingFilter = {}): Promise<EnvFindings> =>
       request(`/apps/${enc(app)}/${enc(env)}/findings?${findingQuery(f)}`),

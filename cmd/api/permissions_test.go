@@ -223,6 +223,7 @@ var endpoints = []endpoint{
 	{"POST /api/apps/:app/:env/quarantine", access.ContainersControl, guard, "no", "yes", "own", "on every node it runs on"},
 	{"POST /api/apps/:app/:env/quarantine/lift", access.ContainersControl, guard, "no", "yes", "own", "also apps.deploy to deploy it again; asks to confirm"},
 	{"GET /api/apps/:app/:env/logs", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"GET /api/apps/:app/:env/usage", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"GET /api/apps/:app/:env/findings", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"GET /api/apps/:app/:env/hold", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"PUT /api/apps/:app/:env/hold", access.AppsDeploy, guard, "no", "yes", "own", ""},

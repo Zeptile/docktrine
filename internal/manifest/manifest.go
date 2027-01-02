@@ -71,6 +71,8 @@ type Environment struct {
 	Backup      *Backup           `yaml:"backup,omitempty"`
 	// What its containers may do (security.go)
 	Security *Security `yaml:"security,omitempty"`
+	// The most memory and CPU they may use (resources.go)
+	Resources *Resources `yaml:"resources,omitempty"`
 	// The node's own ports they connect to, as 9100/tcp (hostports.go)
 	HostPorts []string `yaml:"host_ports,omitempty"`
 }
@@ -228,6 +230,8 @@ type Spec struct {
 	// What its containers may do. Left out, a deploy keeps the environment's;
 	// a deployment has the one it ran with
 	Security *Security `json:"security,omitempty"`
+	// The most memory and CPU its containers may use; no limit when left out
+	Resources *Resources `json:"resources,omitempty"`
 	// The node's own ports its containers connect to, as 9100/tcp. Needs
 	// apps.deploy_host
 	HostPorts []string `json:"host_ports,omitempty"`
@@ -368,6 +372,9 @@ func (m *Manifest) Validate() error {
 		if err := validateSecurity(env.Security, m.Compose != "", env.Volumes); err != nil {
 			return fmt.Errorf("environments.%s.%w", name, err)
 		}
+		if err := validateResources(env.Resources, m.Compose != ""); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
 		if err := validateHostPorts(env.HostPorts); err != nil {
 			return fmt.Errorf("environments.%s.%w", name, err)
 		}
@@ -445,6 +452,7 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Healthcheck: env.Healthcheck,
 		Backup:      env.Backup,
 		Security:    env.Security,
+		Resources:   env.Resources,
 		HostPorts:   env.HostPorts,
 	}
 
@@ -616,6 +624,9 @@ func (s *Spec) Validate() error {
 	if err := validateSecurity(s.Security, s.Image == "", s.Volumes); err != nil {
 		return err
 	}
+	if err := validateResources(s.Resources, s.Image == ""); err != nil {
+		return err
+	}
 	if err := validateHostPorts(s.HostPorts); err != nil {
 		return err
 	}
@@ -680,6 +691,11 @@ environments:
 		b.WriteString("    # healthcheck: /healthz\n    # volumes: [data:/app/data]\n")
 	}
 	b.WriteString("    # security: strict           # no capabilities, read-only; new environments get default\n")
+	if o.Compose != "" {
+		fmt.Fprintf(&b, "    # resources: { services: { %s: { memory: 512MB, cpus: 1 } } }   # the most it may use\n", o.Service)
+	} else {
+		b.WriteString("    # resources: { memory: 512MB, cpus: 1 }   # the most it may use\n")
+	}
 	b.WriteString("    # http: { max_body: 100MB }   # the hostnames' route on Docktrine's load balancer\n")
 	b.WriteString("    # routes:                     # tcp and udp ports on the gateway (ports an admin allows)\n")
 	if o.Compose != "" {

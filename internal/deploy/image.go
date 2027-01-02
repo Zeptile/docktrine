@@ -55,6 +55,9 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 			return err
 		}
 	}
+	if err := checkNodeCPUs(ctx, cli, t, log); err != nil {
+		return err
+	}
 	if !t.keepImages || !hasImage(ctx, cli, t.spec.Image) {
 		log.Printf("Pulling %s", t.spec.Image)
 		if err := pullImage(ctx, cli, t.spec.Image, d.registryAuth(t.spec.Image)); err != nil {
@@ -146,6 +149,10 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if t.spec.Security != nil {
 		log.Printf("Security profile: %s", t.spec.Security.Describe())
 		applySecurity(*t.spec.Security, config, hostConfig)
+	}
+	if t.spec.Resources != nil {
+		log.Printf("Limits: %s", t.spec.Resources.Describe())
+		applyResources(*t.spec.Resources, hostConfig)
 	}
 	if inGVisor {
 		resolver, err := ensureResolver(ctx, cli, d.cfg.AgentImage, t.workload())
@@ -383,7 +390,11 @@ func waitHealthy(ctx context.Context, cli *client.Client, id string, hasHealthch
 			return err
 		}
 		state := inspect.State
-		if state.Restarting || inspect.RestartCount > 0 {
+		crashing := state.Restarting || inspect.RestartCount > 0
+		if (crashing || !state.Running) && (state.OOMKilled || hadOOM(ctx, cli, inspect)) {
+			return outOfMemory(inspect.HostConfig)
+		}
+		if crashing {
 			return fmt.Errorf("container keeps crashing (restarted %d times)", inspect.RestartCount)
 		}
 		if !state.Running && state.Status == "exited" {
