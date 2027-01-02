@@ -12,11 +12,11 @@
 │ alerts, test restores             [20][21] │    │ screens, CLI, MCP                     [30] │
 │ screens, CLI, MCP                     [22] │    │                                            │
 ╰────────────────────────────────────────────╯    ╰────────────────────────────────────────────╯
-                      │ streams                                         ▼ streams
-                      │
-                      │                           ╭─  Gate on the gateway ────────────────────╮
-                      │                           │ holds the S3 key, access per stream   [24] │
-                      │                           ╰────────────────────────────────────────────╯
+                      ▼ streams                                         ▼ streams
+╭─  Gate on the gateway ──────────────────────────────────────────────────────────────────────╮
+│ encrypts every stream, holds the S3 key                                                 [16] │
+│ access per stream, which it can end at once                                             [24] │
+╰──────────────────────────────────────────────────────────────────────────────────────────────╯
                       ▼                                                 ▼
 ╭─  Storage interface ────────────────────────────────────────────────────────────────────────╮
 │ one interface, one shared test suite                                                     [9] │

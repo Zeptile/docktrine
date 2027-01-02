@@ -10,9 +10,11 @@ images, and that apps use for buckets and SQLite. It is for anyone who runs
 apps on their own servers, from one machine to many, and grows by adding
 nodes.
 
-This is the design to start from. What it says about other programs was checked
+This is the design: what and why. Names, formats, tables and every step that
+can be interrupted are in [the storage layer in detail](blob-storage-details.md).
+What it says about other programs was checked
 in the [trial](blob-storage-trial.md). The engine is
-Garage, [chosen after the trial](#findings-and-recommendation). Step 7 settles the [open questions](#open-questions).
+Garage, [chosen after the trial](#findings-and-recommendation).
 
 ## Why
 
@@ -59,7 +61,9 @@ each backend what it has. One shared test suite runs against all of them.
 
 Data is encrypted before it leaves a node, in pieces, so a part can be read
 without the whole. Checksums are compared when writing and when reading. The
-keys are part of the recovery kit, or a copy could never be read again.
+keys are part of the recovery kit, or a copy could never be read again. Images
+in the cluster are the exception, as nodes fetch them straight from it, and so
+are app buckets there.
 
 ### The gate
 
@@ -67,7 +71,8 @@ Litestream runs beside apps on nodes, and needs somewhere to write. Giving
 each node the key to outside S3 would let any of them read and delete
 everything, and many providers have no way to revoke a key from a program. So
 a small S3 endpoint on the gateway holds the real key, and gives each stream
-access to its own objects only. It can end that access at once, which
+access to its own objects only, without the right to delete. It can end that
+access at once, which
 [moving an app](#sqlite-apps) depends on.
 
 The cost: streams pass through the gateway, and wait while it is down. Apps
@@ -312,34 +317,35 @@ engine ignores without saying so is refused, never passed on.
 Erasure coding and versioning in the built-in store, block storage, POSIX
 shares, copying between separate Docktrine installs.
 
-## Open questions
+## Questions that were open
 
-Each has an answer to start from, for step 7 to confirm or change.
+Settled in step 7. The whole answers are in
+[the storage layer in detail](blob-storage-details.md).
 
 - **How does the old copy of an app stay stopped after its node reboots?**
-  Docker would start it by itself before the gateway is heard from. Proposed:
-  apps with automatic moves are started after a boot by Docktrine's agent on
-  the node, once the gateway confirms. The cost is that they wait if the
-  gateway is down.
-- **What runs Litestream for Docktrine's own database?** Proposed after the
-  trial: its container beside Docktrine. As a library it brings a second copy
-  of SQLite into the process, and
+  Docker never starts apps that move by themselves; the
+  [gateway does](blob-storage-details.md#an-app-that-moves-by-itself), as for
+  databases with replicas. An agent on the node, proposed before, would need
+  access to Docker. The cost: such an app stays down if it crashes while the
+  gateway is away.
+- **What runs Litestream for Docktrine's own database?** A container beside
+  Docktrine. As a library,
   [confirmed rows went missing](blob-storage-trial.md#as-a-library-or-as-its-own-program).
-- **Who encrypts streams?** The gate, before data goes to outside S3, as
-  Litestream can't: it can only hand the store a key to encrypt with. Until
-  then it is protected by WireGuard. Docktrine's own stream needs the same
-  before the gate exists (step 16 comes before step 24).
-- **What raises the counter safely** where a provider has no conditional
-  writes? Garage is one of those, and answers as if it had them. Proposed: only
-  the restore command writes it, and a person runs that.
-- **What makes the outside copy of a cluster**, and how does it tell a wanted
-  delete from a mistake? Proposed: it can't, so deleted files stay for a set
-  time.
-- **Is the hub fast enough** as the fallback between storage nodes, on a small
-  gateway? [Measured](blob-storage-trial.md#through-the-gateway-or-straight):
-  yes, at about half the speed of direct links or better, until the gateway's
-  own link is full: 8.5 MB/s at 200 Mbit/s. But nodes behind it stop when the gateway does.
-  Proposed: storage traffic through it gets a speed limit.
+- **Who encrypts streams?** [The gate](blob-storage-details.md#the-gate), in a
+  container of its own. Step 16 builds it with Docktrine's own stream only, and
+  step 24 opens it to apps.
+- **What raises the counter safely** without conditional writes? Nothing is
+  overwritten: each step up is
+  [a new object](blob-storage-details.md#counters), and two at once both stop.
+  Only commands that a person runs do it.
+- **What makes the outside copy of a cluster,** and how does it tell a wanted
+  delete from a mistake? [A loop on the
+  gateway](blob-storage-details.md#the-outside-copy). It can't tell, so deleted
+  files stay for 30 days, and for longer when many go at once.
+- **Is the hub fast enough** between storage nodes?
+  [Yes](blob-storage-trial.md#through-the-gateway-or-straight), with a speed
+  limit, until the gateway's own link is full. Nodes behind it stop when the
+  gateway does.
 
 ## Done when
 

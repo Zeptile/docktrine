@@ -5,7 +5,8 @@
 One storage layer that Docktrine uses for its own database, backups and
 images, and that apps use for buckets and SQLite. It works on one machine with
 outside S3, and grows by adding nodes. The design is in
-[blob-storage.md](blob-storage.md). One pull request per step, in order,
+[blob-storage.md](blob-storage.md), its names, formats and phases in
+[blob-storage-details.md](blob-storage-details.md). One pull request per step, in order,
 except that neighbouring steps tagged `parallel` can run at the same time.
 Everything here ships in one release.
 
@@ -149,7 +150,17 @@ Change one only with the reason in the notes.
 
 ## Design
 
-- [ ] **7. The full design.** Settle the open questions in the design for the chosen engine: tables, object names, encryption format, the gate, streams, counters, every state of a move and of a gateway rebuild, and what happens when each step is interrupted.
+- [x] **7. The full design.** Settle the open questions in the design for the chosen engine: tables, object names, encryption format, the gate, streams, counters, every state of a move and of a gateway rebuild, and what happens when each step is interrupted.
+  - **Notes (step 7):**
+    - The design in detail is [blob-storage-details.md](blob-storage-details.md): read the sections your step builds. What was tried for it is at the end of the [trial](blob-storage-trial.md#before-building-the-gate-step-7).
+    - **Step 16 now builds the gate** in its own container, with encryption, for Docktrine's stream only. Step 24 adds apps, the private network and ending access. Step 16 therefore needs step 11.
+    - Changed from the proposals: no agent on nodes. Apps that move by themselves get restart setting `no` and the gateway starts them, as `supervise` in `internal/managed/fence.go` does. `on-failure` starts after a power cut too.
+    - Gate: answer `HEAD` with the time from the LTX file, or going back to a moment silently gives the newest. Run Litestream with `retention.enabled: false` and clean up ourselves. Give every restore a time limit.
+    - Step 11: the format has a test vector; start with that test.
+    - Object names never use database IDs: a restored database hands them out again.
+    - Step 19: the new gateway key needs a second port, as nodes that were away still dial the old one. People's devices need a new config.
+    - Step 42: images in the cluster aren't encrypted, or nodes couldn't fetch them straight from it. The storage page must say so.
+    - Not tried: two WireGuard entrances at once (step 19), links for parts of an upload (step 12), importing Garage keys (step 37).
 - [ ] **8. Every storage screen, as a whole.** A clickable prototype with made-up data: overview, destinations, backups, Docktrine's own copy, SQLite, cluster, buckets, files. Shared components listed, in light, dark and phone width. The user looks at it before step 14.
 
 ## Storage interface
@@ -164,7 +175,7 @@ Change one only with the reason in the notes.
 ## Docktrine's own database
 
 - [ ] **15. WAL mode.** Every program that opens `docktrine.db` uses the same settings. Test locking under load, checkpoints, a crash, an upgrade, the installer's tar of `data/`, and going back to the previous release with and without its backup.
-- [ ] **16. Streaming off the gateway.** `docktrine.db` streams to outside S3 or a store on other nodes, encrypted. The gateway's own disk never counts as the copy. Docktrine still starts when the destination doesn't answer. <!-- step: parallel -->
+- [ ] **16. Streaming off the gateway.** `docktrine.db` streams to outside S3 or a store on other nodes, encrypted by the [gate](blob-storage-details.md#the-gate), which starts here with this one stream. The gateway's own disk never counts as the copy. Docktrine still starts when the destination doesn't answer. <!-- step: parallel -->
 - [ ] **17. Recovery kit.** One encrypted file with `secret.key`, `.env`, SSH keys, the registry token key, the WireGuard gateway key and how to reach the copy. Downloaded by an admin after confirming; a reminder when what's in it has changed since. <!-- step: parallel -->
 - [ ] **18. Restore with one command.** The installer takes the kit on a new machine and restores the latest version, or an earlier moment, without a running Docktrine. It checks the copy before starting. Nodes reconnect and running apps are left alone.
 - [ ] **19. Shutting out the old gateway.** After a restore, new WireGuard and SSH keys on every node (the gateway's key can't be rotated today), the counter raised, and nodes that were away switched before use. Test the old gateway coming back with and without access to the copy.
