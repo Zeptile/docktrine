@@ -43,8 +43,9 @@ ip link set br0 up
 ip link set tap0 up
 link restore
 
-exec qemu -drive file=system.qcow2,if=virtio,format=qcow2 \
-	-drive file=data.img,if=virtio,format=raw \
+# What the machine deletes and trims (fstrim) is given back to this disk
+exec qemu -drive file=system.qcow2,if=virtio,format=qcow2,discard=unmap \
+	-drive file=data.img,if=virtio,format=raw,discard=unmap \
 	-drive file=seed.iso,if=virtio,format=raw,readonly=on \
 	-netdev tap,id=lan,ifname=tap0,script=no,downscript=no \
 	-device "virtio-net-pci,netdev=lan,mac=$MAC:01" \

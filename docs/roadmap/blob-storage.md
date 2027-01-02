@@ -154,7 +154,8 @@ ever accepted: one has the traffic and the right to write to storage.
 
 Runs on nodes the user picks, each with a disk or directory, a limit and a
 site. Storage nodes talk over direct WireGuard links where they can reach each
-other, and through the gateway where they can't. The
+other, and through the gateway where they can't. Those behind it are cut off
+while the gateway is down, and the page says which they are. The
 [isolation rules](../network.md) still hold.
 
 Docktrine adds, drains and replaces nodes while in use, takes metadata
@@ -183,9 +184,11 @@ Garage's limits, checked in its docs and by trying it
   it
 
 SeaweedFS has versioning, object lock, policies and conditional writes, and
-changes the number of copies while running. In return it needs a fourth node
-to write while one is away, and all nodes stopped to move a master. With the settings that survive power
-cuts, going back to before 4.60 a node at a time hides objects.
+changes the number of copies while running. In return it needs more than
+1 GB of memory on each node ([large files killed it](blob-storage-trial.md#images)
+there), a fourth node to write three copies while one is away, and all nodes
+stopped to move a master. With the settings that survive power cuts, going back
+to before 4.60 a node at a time hides objects.
 
 **SeaweedFS is chosen if Garage loses data in the power cut test** with three
 copies and automatic metadata snapshots. The user makes the choice after the
@@ -210,9 +213,13 @@ Apache-2.0.
 - **Registry images.** Blobs are files under Docktrine's data directory today
   (`internal/registry/store.go`). Nodes can pull them straight from the store
   with a short-lived link, given after access was checked. When the store is
-  down, deploys use the images the nodes already have.
+  down, deploys use the images the nodes already have. An upload is collected on
+  the gateway and then written once under its final name: having the store copy
+  it there [takes up to as long again](blob-storage-trial.md#images).
 - **PostgreSQL snapshots.** The store becomes a built-in target. Docktrine
   refuses or warns when the only copy would be on the database's own node.
+  pgBackRest only speaks TLS and Garage has none, so the store needs TLS in
+  front of it, with an authority of Docktrine's.
 
 ## Storage for apps
 
@@ -255,7 +262,10 @@ Each has an answer to start from, for step 7 to confirm or change.
   delete from a mistake? Proposed: it can't, so deleted files stay for a set
   time.
 - **Is the hub fast enough** as the fallback between storage nodes, on a small
-  gateway? The trial measures it.
+  gateway? [Measured](blob-storage-trial.md#through-the-gateway-or-straight):
+  yes, at about half the speed of direct links or better, until the gateway's
+  own link is full: 8.5 MB/s at 200 Mbit/s. But nodes behind it stop when the gateway does.
+  Proposed: storage traffic through it gets a speed limit.
 
 ## Done when
 

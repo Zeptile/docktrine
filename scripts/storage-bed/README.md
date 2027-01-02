@@ -97,8 +97,8 @@ scripts/storage-bed/engines.sh limits                  # what its S3 has
 Garage takes more than 10 minutes for each `grow` and `drain`.
 
 After a round with a loss it starts over with an empty cluster, so that the
-next one doesn't find the damage. A disk image here never shrinks: with
-several beds, take them down now and then. `busy` and `stock` stop when less
+next one doesn't find the damage. A disk image here only shrinks with `fstrim`:
+with several beds, take them down now and then. `busy` and `stock` stop when less
 than 10 GB is free here.
 
 ## Litestream
@@ -125,3 +125,34 @@ scripts/storage-bed/litestream.sh big 500
 `rows` confirms a row only once SQLite has, and numbers have no gaps. So a
 check can tell a database that is old, which is what was lost, from one that
 is damaged.
+
+## Large files and the gateway
+
+[`large.sh`](large.sh) runs PostgreSQL with pgBackRest, set up as Docktrine
+does, and a registry on node 4, with the engine on nodes 1 to 3.
+[`network.sh`](network.sh) joins the nodes with WireGuard, straight or through
+node 5 as the gateway, without changing their addresses.
+
+```sh
+export PREFIX=storage-5
+docker build -t docktrine-dbtools:dev dbtools
+DISK=14 scripts/storage-bed/bed.sh up vms 5
+scripts/storage-bed/bed.sh load docktrine-dbtools:dev
+CAPACITY=12G scripts/storage-bed/engines.sh up garage safe 1 2 3
+scripts/storage-bed/large.sh front
+scripts/storage-bed/large.sh pg up 1000
+scripts/storage-bed/large.sh pg backup full all        # all nodes lose power meanwhile
+scripts/storage-bed/large.sh pg restore
+COPIES=4 scripts/storage-bed/large.sh image up
+WHEN=placing scripts/storage-bed/large.sh image blob 700 one
+scripts/storage-bed/large.sh image check
+
+scripts/storage-bed/network.sh mode hub                # or: direct, plain
+scripts/storage-bed/network.sh measure
+scripts/storage-bed/network.sh during scripts/storage-bed/engines.sh speed 1
+scripts/storage-bed/network.sh lose 60                 # the gateway is gone for so long
+```
+
+A power cut takes WireGuard away: set the mode again. What is deleted on a
+virtual machine comes back to this machine's disk with `bed.sh on N fstrim /data`,
+which `large.sh` does before it writes much.
