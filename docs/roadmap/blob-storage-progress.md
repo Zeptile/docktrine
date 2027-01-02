@@ -116,7 +116,17 @@ Change one only with the reason in the notes.
     - Steps 4 and 5: Garage moves old objects only 10 minutes after a layout change, so each `grow` or `drain` takes 11 to 21 minutes. Over 50 Mbit/s and 40 ms, a small object takes it 440 ms, SeaweedFS 120 ms. Large files go at half the link's speed on both.
     - Not tried: Garage's way to change the number of copies (deleting `cluster_layout` on all nodes), what SeaweedFS's bucket policies allow, and its erasure coding.
     - Traps: two beds filled this machine's disk to the last byte, and the nodes hung. `busy` and `stock` now stop under 10 GB free; take beds down between tries. Images no container uses vanished from this machine twice: pull them on the nodes (`bed.sh on N docker pull`). Over slow links set `CHECK="-parallel 8 -timeout 60s"`, or good objects count as unreadable.
-- [ ] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.
+- [x] **4. Litestream.** Memory, a crash during a write, storage that stops answering (and how the disk fills meanwhile), restore time, how much is lost, several destinations, encryption, and both engines and a stand-in for outside S3.
+  - **Notes (step 4):**
+    - Numbers and what Docktrine must do: [blob-storage-trial.md](blob-storage-trial.md#litestream-step-4). `scripts/storage-bed/litestream.sh` runs it on node 4 of a bed. The design is updated: the gate, WAL mode, SQLite apps and two open questions.
+    - **For the user's choice (step 6):** Litestream works on both. Step 2 was wrong about SeaweedFS: with a node away and room for new volumes, it confirms writes with two copies, and leaves them so until `volume.fix.replication`.
+    - Steps 16 and 23: Litestream in its own container, not as a library. If it starts while its storage is away, the `-wal` grows without a limit: start it once the storage answers. It switches a database to WAL by itself.
+    - Step 16: Litestream can't encrypt, and the gate only comes in step 24. Step 7 must say what encrypts Docktrine's own stream until then.
+    - Step 15: keep `synchronous=FULL`. Catching up can block writes for almost 5 s, which is Docktrine's `busy_timeout`.
+    - Steps 20 and 26: watch the `-wal` and `.<file>-litestream` both. The disk needs room for the database twice.
+    - Step 24: the gate needs `PutObject`, `GetObject`, `ListObjectsV2` and `DeleteObjects` below one path (large files may add multipart, not seen). One `PUT` a second for each busy database.
+    - Step 27: with the storage away, Litestream gives up after 30 s and exits with 1, so 0 means all was sent.
+    - Traps: a power cut leaves zero bytes in Docker's own log, and `docker logs` then stops there. `go test ./...` still needs a checkout without `docs/swagger.yaml`.
 - [ ] **5. pgBackRest, the registry and the network.** pgBackRest and multi-gigabyte image uploads against both engines. Traffic through the WireGuard hub against direct links, with speed, latency and load on the gateway.
 - [ ] **6. Findings, and the user's choice.** Write the findings and a recommendation in the design, and open the pull request with this box unticked: the run stops there. Only once the user's choice is under Decisions does a later session tick it. Never choose for them.
 

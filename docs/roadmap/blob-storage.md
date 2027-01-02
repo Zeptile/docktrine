@@ -72,7 +72,11 @@ access to its own objects only. It can end that access at once, which
 
 The cost: streams pass through the gateway, and wait while it is down. Apps
 keep running meanwhile, and their changes pile up on the node's disk. The
-trial measures how fast, and Docktrine alerts before the disk is full.
+[trial measured how fast](blob-storage-trial.md#storage-that-doesnt-answer):
+about as fast as the app writes, and up to ten times faster when Litestream
+starts while the gate is away, as after a reboot. Then only the `-wal` grows,
+and Litestream has no limit that helps. So its container starts once the gate
+answers, and Docktrine watches both and alerts before the disk is full.
 
 ## Docktrine's own database
 
@@ -84,6 +88,7 @@ works with outside S3 alone, before any cluster exists.
   copies `data/`, so its backup stays consistent as long as the `-wal` file
   comes along. Checkpoints become Litestream's job while it runs, and SQLite's
   again when it doesn't. An older release must still open the file.
+  `synchronous` stays `FULL`: with `NORMAL`, a power cut loses confirmed writes.
 - **Recovery kit.** One file, encrypted with a passphrase: `secret.key`,
   `.env`, SSH keys, the registry token key, the WireGuard gateway key, the
   encryption keys and how to reach the copy. The user keeps it elsewhere.
@@ -121,8 +126,12 @@ the user to replace the outside S3 key, which the old machine still has.
 
 One setting in `docktrine.yaml` names the database file, or several. Litestream
 runs beside the app and the app's image isn't changed. Changes are sent within
-seconds, so **the last moments of writes can be lost** with the node. Docktrine
-says so, and shows how much.
+seconds, so **the last moments of writes can be lost** with the node: up to 2
+seconds in the trial, and up to a minute or more while a node of the cluster
+has just vanished. Docktrine says so, and shows how much.
+
+Litestream sends a database to one destination only. Docktrine copies the
+objects from there to any further one.
 
 **Planned move**, between healthy nodes: stop the app, send the last changes,
 check them, restore on the other node, start, switch traffic. Nothing is lost.
@@ -231,11 +240,14 @@ Each has an answer to start from, for step 7 to confirm or change.
   apps with automatic moves are started after a boot by Docktrine's agent on
   the node, once the gateway confirms. The cost is that they wait if the
   gateway is down.
-- **What runs Litestream for Docktrine's own database?** Its container beside
-  Docktrine, or its library inside. Proposed: whichever the trial shows
-  recovers better from a crash.
-- **Who encrypts streams?** Litestream if it can, otherwise the gate, before
-  data goes to outside S3. Until then it is protected by WireGuard.
+- **What runs Litestream for Docktrine's own database?** Proposed after the
+  trial: its container beside Docktrine. As a library it brings a second copy
+  of SQLite into the process, and
+  [confirmed rows went missing](blob-storage-trial.md#as-a-library-or-as-its-own-program).
+- **Who encrypts streams?** The gate, before data goes to outside S3, as
+  Litestream can't: it can only hand the store a key to encrypt with. Until
+  then it is protected by WireGuard. Docktrine's own stream needs the same
+  before the gate exists (step 16 comes before step 24).
 - **What raises the counter safely** where a provider has no conditional
   writes? Garage is one of those, and answers as if it had them. Proposed: only
   the restore command writes it, and a person runs that.

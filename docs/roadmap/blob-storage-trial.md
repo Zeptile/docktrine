@@ -32,8 +32,9 @@ Each was tried in two ways:
   and automatic snapshots. **Read to the letter, it did**: snapshots don't
   prevent the loss, `metadata_fsync` and `data_fsync` do. But SeaweedFS as it
   comes does worse, so the rule doesn't decide between them. Step 6 does.
-- **With one of three nodes away, SeaweedFS takes no writes.** Garage does,
-  after a pause of up to 80 seconds.
+- **With one of three nodes away, SeaweedFS takes no writes**, or takes them
+  with [two copies in place of three](#seaweedfs-with-a-node-away-correcting-step-2).
+  Garage goes on after a pause of up to 80 seconds.
 - Garage needs a fifth of the memory. Safe, it is much slower with small
   objects.
 
@@ -104,7 +105,7 @@ index. The other two still know them, but within half a minute they are
 | --- | --- | --- |
 | Reading through the others | all good | all good |
 | Writing, its engine stopped in order | goes on, slowest 0.5 s | not tried |
-| Writing, the node vanishes | hangs through one or both of the others for 20 to 80 s, then goes on | **none confirmed until it is back** |
+| Writing, the node vanishes | hangs through one or both of the others for 20 to 80 s, then goes on | **none confirmed until it is back**, or, as step 4 found, [confirmed with two copies](#seaweedfs-with-a-node-away-correcting-step-2) after about 30 s |
 | Healthy once it is back | 2 to 21 s | 4 s |
 
 - Garage only gives up on a silent node after several missed pings, 15
@@ -359,3 +360,203 @@ With SeaweedFS:
 - Give a bucket an owner only once there is no going back to before 4.60.
 - Add a fourth node before anything that takes one away, as writes need every
   copy (step 2).
+
+## Litestream (step 4)
+
+On 2027-01-01, with the same test bed: a fourth virtual machine (2 CPUs, 1 GB
+of memory) with a small program that writes 20 transactions a second of 1 kB
+to SQLite, unless it says otherwise. Litestream ran beside it in its own
+container. Two databases at a time: one copied to the engine on the other three
+nodes (`safe`), one to a stand-in for outside S3.
+
+| | Version | Image | Licence |
+| --- | --- | --- | --- |
+| Litestream | v0.5.22 (2026-12-31) | `litestream/litestream@sha256:9993c02646f520be09e2c806b02abd96cd71fa44cfd8b281841d99202373b833` | Apache-2.0 |
+| Stand-in for outside S3 | Versity Gateway v1.12.0 | `versity/versitygw@sha256:6c597c8e9f7aa4ea25ebc1c414349949d1b385a08eac84705e1ec2a876bb8158` | Apache-2.0 |
+
+### In short
+
+- **No copy was ever damaged**, in 158 tries of killing the app, Litestream,
+  the node or the store, and each was the same as the live database again
+  within seconds.
+- **At most 2 seconds of writes were lost with the node**, half a second on
+  average, with Litestream's default of sending every second.
+- **Storage that doesn't answer never stopped the app.** The changes wait on
+  the disk, about as large as what was written.
+- **Unless Litestream starts while the storage is away.** Then the `-wal` file
+  grows without a limit, about ten times as fast.
+- **Litestream doesn't encrypt, and has one destination for each database.**
+- **Run it as its own program, not as a library in Docktrine.** In one process
+  with Docktrine's SQLite driver, confirmed rows went missing.
+
+### Killed and cut
+
+| What stopped, while rows were written | Tries | Confirmed rows | Lost by SQLite | Copy damaged | Same again after |
+| --- | --- | --- | --- | --- | --- |
+| The app (killed) | 24 | 2,891 | 0 | 0 | 1–3 s |
+| Litestream (killed, back in 0–3 s) | 40 | 9,640 | 0 | 0 | 0–3 s |
+| The node (power cut), `synchronous=FULL` | 50 | 6,233 | 0 | 0 | 0–2 s |
+| The node (power cut), `synchronous=NORMAL` | 32 | 3,929 | **up to 157 each time** | 0 | 0–2 s |
+| All nodes of the engine (power cut) | 12 | 2,892 | 0 | 0 | Garage 1–4 s, SeaweedFS 16–18 s |
+
+A try is one copy; a cut of the node hits two at once. In the last row the
+stand-in kept running. Six of the node's tries were over a slow link.
+
+`NORMAL`, which Litestream's own tips recommend, makes a power cut lose what
+SQLite had confirmed: everything of the last seconds. **The copy then had rows
+that the database no longer had**, and after the restart it followed the older
+database. So `FULL`, SQLite's default and Docktrine's today, should stay.
+
+### How much is lost with the node
+
+Restored from the copy alone, as if the node never came back:
+
+| | Tries | Lost on average | At most |
+| --- | --- | --- | --- |
+| Garage | 15 | 0.5 s | 1.1 s |
+| SeaweedFS | 10 | 0.4 s | 0.9 s |
+| Stand-in | 25 | 0.6 s | 1.9 s |
+| Sent every 10 s (`sync-interval`) | 10 | all since the start, 5 to 8 s | 10 s is to be expected |
+
+The first and third rows include three tries each with 40 ms there and back
+and 20 Mbit/s, which made no difference.
+
+**When a storage node vanishes, more is at risk.** Behind by, at most, while
+one of three was away:
+
+- **Garage:** 38 s in one try; in two others under a second, and in one of
+  those a restore took over a minute to answer.
+- **SeaweedFS:** 16 to 21 s and then it went on, or, later, until the node was
+  back (67 s, and growing).
+
+An orderly stop (the app first, then Litestream) lost nothing, in a quarter of
+a second. With the storage away, Litestream tries for 30 seconds
+(`shutdown-sync-timeout`), then **exits with 1**. A planned move can rely on
+that.
+
+### Storage that doesn't answer
+
+The disk, for each database, 50 transactions a second of 1 kB:
+
+| Away for | Database | `-wal` | Litestream's own folder |
+| --- | --- | --- | --- |
+| 50 s | 10.5 MB | 4.4 MB | 12.7 MB |
+| 100 s | 12.9 MB | 4.4 MB | 15.6 MB |
+| 200 s | 17.8 MB | 4.4 MB | 21.5 MB |
+
+- It was the same when the storage hung (stopped in place), when it vanished
+  (no answer at all), and when Garage refused the key. No write failed, and
+  the slowest took 52 ms.
+- Litestream's folder (`.app.db-litestream`, beside the database) grows by
+  1.2 kB for each 1 kB row at this speed: 5 GB a day. At one row a second it
+  is 2 to 4 kB each, as whole pages are kept: about 300 MB a day.
+- It goes on trying, for as long as we waited (4 minutes). The copy was whole
+  1 to 27 s after the storage was back.
+- **A full disk stops the app** (`database or disk is full`), as it would
+  without Litestream, only sooner. With room again and the storage back, both
+  went on by themselves, nothing was damaged, and the copy was the same after
+  11 to 17 s.
+
+**If Litestream starts while the storage is away**, it is different. It first
+asks the storage where it was, and until it has an answer it copies nothing
+aside and never lets SQLite reuse the `-wal`:
+
+| Litestream restarted halfway | `-wal` |
+| --- | --- |
+| 200 a second of 1 kB, 80 s after the restart | 158 MB, 2 MB a second |
+| 250 a second of 8 kB, 120 s after | 594 MB, 5 MB a second |
+| The first again, with `truncate-page-n: 5000` (20 MB) | 146 MB after 60 s: **the limit does nothing here** |
+
+Nothing was lost. But catching up blocked the app's writes for up to 4.7 s,
+close to the 5 s after which Docktrine's own database gives up. A node that
+reboots while the gateway is down is exactly this case.
+
+### Memory, requests and large databases
+
+| | Memory | Processor |
+| --- | --- | --- |
+| 1 database | 50 MB | under 1% |
+| 10 databases, 2 writes a second each | 61 MB | 3% |
+| 50 databases, 2 writes a second each | 107 MB | 10% |
+| The most seen: 500 MB first copied | 122 MB | |
+| A restore | 44–59 MB | |
+
+- **Requests:** one `PUT` a second for each database that is being written to,
+  a few a minute for one that isn't. One that is written to all day makes
+  86,400 a day, so at the $5 a million that large providers ask, about $13 a
+  month. Sending every 10 s costs a tenth, and risks 10 s.
+- Garage, safe, took 63 small objects a second in step 2: that is about 60
+  databases written to at the same time.
+- It uses `PutObject`, `GetObject`, `ListObjectsV2` and `DeleteObjects` here,
+  all below one path. No conditional writes.
+- **Restoring**, on a node, with the disk's cache emptied: 500 MB in 3.2 to
+  4.0 s, 205 MB in 1.6 to 1.9 s. Over 40 ms and 20 Mbit/s, 4 MB in 160 files
+  took 4 s.
+- The first copy of 500 MB took 24 s to Garage, 16 s to SeaweedFS and 10 s to
+  the stand-in.
+- **The disk needs room for the database twice.** The first copy of 500 MB
+  left 494 MB in Litestream's folder. It goes about 5 minutes after something
+  newer is written, and stays for as long as nothing is.
+- Going back to a moment works: asked for the moment of a row, it gave 2 to 5
+  rows before it, as it can only go back to the last time it sent.
+
+### Several destinations, and encryption
+
+- **Two `replicas`:** refused at the start (`multiple replicas on a single
+  database are no longer supported`).
+- **Two Litestreams on one database**, each with a folder of its own
+  (`meta-path`): both copies were right after 7,001 writes, but the `-wal`
+  grew to 73 MB where one alone kept it at 5 MB. Litestream's documentation
+  says not to.
+- **Copying the objects** from the first destination to the second, while it
+  was written to: 6 of 6 copies could be restored, the worst 64 rows behind.
+  Tried with `rclone copy` and `rclone sync`. This is the way to go.
+- **`age`:** refused at the start (`not currently supported`).
+- **A key with each request (SSE-C)** works on Garage and SeaweedFS: without
+  the key, or with another, nothing can be restored. But the store gets the
+  key and does the encrypting, so it protects its disks, not against the store.
+  The stand-in refuses it (400), so not every provider will have it. Over
+  plain HTTP Litestream only does it on private addresses.
+
+### As a library, or as its own program?
+
+Litestream brings its own copy of SQLite (`modernc.org/sqlite`); Docktrine uses
+another (`mattn/go-sqlite3`). SQLite warns that two copies in one process can
+[break each other's locks](https://www.sqlite.org/howtocorrupt.html#_multiple_copies_of_sqlite_linked_into_the_same_application).
+Tried with the same program, killed over and over while it wrote and while
+another program wrote too:
+
+| | Rounds | Rounds in which a confirmed row was gone |
+| --- | --- | --- |
+| In one process | 771 | **6** |
+| In two | 736 | 0 |
+
+SQLite's own check still said `ok`. With Docktrine's present version of the
+driver alone it was 2 in 490 against 0 in 475: too few to be sure from the
+numbers, but it is what SQLite warns about. The library would also add 28 MB
+to the program.
+
+### SeaweedFS with a node away: correcting step 2
+
+Step 2 found that it confirms nothing while one of three nodes is away. That
+is so only when it has no room for new volumes. On a fresh one, it refused
+writes for 25 s, made new volumes on the two nodes that were left, and then
+**confirmed 293 objects with two copies in place of three**. 20 s after the node was
+back they still had two. `volume.fix.replication -apply` made the third.
+
+### What Docktrine must do
+
+- Run Litestream in its own container, also for its own database.
+- Keep `synchronous=FULL`, and warn about an app that uses `NORMAL`.
+- Watch **both** the `-wal` and Litestream's folder, and alert by how long the
+  disk lasts at this speed. No setting of Litestream's limits either.
+- After a reboot, start Litestream only once the storage answers. Left off for
+  12,000 writes, it then sent the whole database again (216 MB) and the copy was
+  the same after 11 s. Until then nothing of those changes is kept apart, so
+  the alert must come all the same.
+- Count a planned move as complete only when Litestream exits with 0.
+- Encrypt in the gate (or before it), and copy objects to further
+  destinations itself.
+- Warn about a database that isn't in WAL mode: Litestream switches it to WAL
+  by itself, without a word.
+- With SeaweedFS, run `volume.fix.replication` after every node that was away.
