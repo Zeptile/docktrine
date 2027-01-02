@@ -158,13 +158,25 @@ Garage is the favourite: made for uneven nodes in different places, one
 program per node, few parts that can fail. SeaweedFS is the other candidate,
 and its file index needs its own plan for copies.
 
-To check for Garage, in its docs and by trying it:
+Garage's limits, checked in its docs and by trying it
+([results](blob-storage-trial.md#the-limits-named-in-the-design)):
 
 - a power cut can corrupt its metadata
 - no erasure coding, versioning, object lock, bucket policies or conditional
-  writes
-- it fills nodes unevenly past about 10 nodes per copy
+  writes. **Object lock and conditional writes are answered with a yes and
+  ignored**, so Docktrine has to refuse them itself
+- it fills nodes unevenly past about 10 nodes per copy. With fewer, the
+  smallest site decides how much fits
 - the number of copies is hard to change later
+- old objects start to move about 10 minutes after a node joins or leaves, and
+  it doesn't say when they are done
+- going back to an older version is only possible where its release notes allow
+  it
+
+SeaweedFS has versioning, object lock, policies and conditional writes, and
+changes the number of copies while running. In return it needs a fourth node
+to write while one is away, and all nodes stopped to move a master. With the settings that survive power
+cuts, going back to before 4.60 a node at a time hides objects.
 
 **SeaweedFS is chosen if Garage loses data in the power cut test** with three
 copies and automatic metadata snapshots. The user makes the choice after the
@@ -201,8 +213,9 @@ Outside S3 links the same way, and Docktrine shows what each supports first.
 People browse, upload, download and delete files. A public bucket gets a
 hostname with TLS through the load balancer.
 
-Buckets are S3-compatible. Missing, pending the trial: versioning, object
-lock, bucket policies and ACLs, and conditional writes.
+Buckets are S3-compatible. With Garage, versioning, object lock, bucket
+policies, ACLs and conditional writes are missing; SeaweedFS has them. What the
+engine ignores without saying so is refused, never passed on.
 
 ## Not in this milestone
 
@@ -224,8 +237,8 @@ Each has an answer to start from, for step 7 to confirm or change.
 - **Who encrypts streams?** Litestream if it can, otherwise the gate, before
   data goes to outside S3. Until then it is protected by WireGuard.
 - **What raises the counter safely** where a provider has no conditional
-  writes? Proposed: only the restore command writes it, and a person runs
-  that.
+  writes? Garage is one of those, and answers as if it had them. Proposed: only
+  the restore command writes it, and a person runs that.
 - **What makes the outside copy of a cluster**, and how does it tell a wanted
   delete from a mistake? Proposed: it can't, so deleted files stay for a set
   time.

@@ -193,3 +193,169 @@ second for each database, so 63 a second is a limit to keep in mind (step 4).
   the page must say so.
 - Garage refuses to start with an empty data directory (`garage-marker`),
   which is a good guard against a disk that isn't mounted.
+
+## Change (step 3)
+
+On 2027-01-01, with the same test bed: virtual machines with 768 MB to 1 GB of
+memory, each a site of its own, and the `safe` settings of step 2. Garage
+v2.6.0 and SeaweedFS 4.60 unless it says otherwise. While something changed,
+clients wrote small and larger objects through every node and read older ones
+over and over. After it, every object was read through every node.
+
+### In short
+
+- **Adding, draining and upgrading lost nothing**, on either engine.
+- **SeaweedFS can't simply go back.** Once a bucket has an owner, which the
+  safe settings need, going back to 4.59 a node at a time hid 150 confirmed
+  objects, and 105 in another try. The 150 were there again on 4.60; the 105
+  weren't looked for.
+- **Garage's S3 says yes to what it doesn't do.** "Write only if it isn't
+  there" and "locked until 2100" are answered with 200, and ignored. SeaweedFS
+  does both.
+- **Garage starts moving old objects only after about 10 minutes**, and says
+  when the metadata has moved, not when the objects have.
+- **SeaweedFS drains quickly, but only right with maintenance mode first**, and
+  its three masters are changed by stopping all nodes.
+
+### Adding and draining a node
+
+300 MB of older objects to move (200 MB over the slow links), and about 8 new
+objects a second. No write was refused, except by the node that left.
+
+| | Garage | SeaweedFS |
+| --- | --- | --- |
+| A fourth node joins | 635 s | 61 s |
+| One of four, or five, leaves | 718 s | 141 s |
+| A fifth joins, over slow links | 1,247 s | 50 s |
+| One of five leaves, over slow links | 665 s | 158 s |
+| Slowest write meanwhile, normal links | 1.6 s | 0.1 s |
+
+Garage with its default speed for the first, and for the others as fast as it
+can (`resync-worker-count 8`, `resync-tranquility 0`). That hardly matters for
+so little: nearly all of the time is waiting. In the drain, the node still had
+all its older objects after 11 minutes, and none 90 seconds later. On the normal
+links SeaweedFS had more to do: about 30 new objects a second.
+
+- **Garage, a node that leaves:** within minutes, as its metadata goes, it
+  answers every client `403 No such key`. Clients take that for a wrong key and
+  don't try again. Made a gateway first (`layout assign -g`), it went on serving
+  until it was switched off.
+- **Garage doesn't say when a drain is done.** Its documentation says to wait
+  until the node's data directory is empty. In one drain 5 surplus blocks of
+  18,225 stayed for good, with an empty queue; each had its three copies
+  elsewhere. After `repair blocks` on that node, with its metadata right, 1 was
+  left.
+- **SeaweedFS, drained without maintenance mode:** new volumes kept landing on
+  the node while the old ones left. 22 files were still on it at the end, and
+  the command didn't say so. Nothing was lost, as each had two other copies.
+  With `volumeServer.state -maintenanceOn` first, nothing stayed behind.
+- **SeaweedFS, a node that is a master:** the other two go on, but masters need
+  two of three, so no other may be lost (not tried). Giving the nodes a new list of masters one at a time
+  left the cluster without a leader, and it didn't recover. All nodes stopped
+  and started together did it, in 45 s. Its documentation says the same.
+
+### Sites joined by slow links
+
+Four nodes, each sending to the others at 50 Mbit/s, 40 ms there and back.
+Clients are close to their node. Both engines were measured apart, with other
+beds at work on the same machine.
+
+| Through one node, for 8 s | Garage, normal | Garage, slow | and 1% loss | SeaweedFS, normal | SeaweedFS, slow | and 1% loss |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1–8 kB objects, 8 at a time | 60/s | 18/s | 17/s | 158/s | 67/s | 58/s |
+| 300 kB objects, 8 at a time | 11.6 MB/s | 1.8 MB/s | 0.8 MB/s | 26.6 MB/s | 2.8 MB/s | 2.5 MB/s |
+| 20 MB objects, 2 at a time | 80 MB/s | 2.5 MB/s | 1.8 MB/s | 92 MB/s | 2.9 MB/s | 1.9 MB/s |
+| Reading 60 MB | – | 3.5 s | 12 s | – | 2.5 s | 23 s |
+
+- The link of the node that is written to is the limit: it sends two copies, so
+  large files go at half its speed, on both engines.
+- A small object takes Garage about 440 ms over such links, 11 times there and
+  back, and SeaweedFS 120 ms.
+- A client that gives up after 6 seconds sees errors when many read at once over
+  such a link. Nothing was missing.
+
+### Upgrades, and going back
+
+A node at a time, four nodes for Garage and five for SeaweedFS, while in use.
+
+| | Up | Back |
+| --- | --- | --- |
+| Garage 2.5.0 and 2.6.0 | good, 3 to 33 s a node | good |
+| Garage 2.4.1 and 2.6.0 | good, 32 s a node | good here, but **its release notes forbid it** from 2.5.0 on |
+| Garage 1.3.1 and 2.6.0, all nodes at once | good, 13 s for all | **332 of 1,027 objects can't be read** ("Unable to decode entry"); good again on 2.6.0 |
+| The same, back on the metadata snapshot from before | – | good: all 400 from before it, and the 465 written since are gone |
+| SeaweedFS 4.59 and 4.60, no owner | good, 20 to 47 s a node | good |
+| SeaweedFS 4.60 to 4.59, with an owner | – | **150 of 4,292 not found** on any node, 105 in another try; the 150 were good again on 4.60 |
+| The same, all nodes at once | – | good, 45 s without service |
+
+- In the other try a check had also turned versioning on in that bucket.
+- Each node is away for its own clients while it restarts. Through the others,
+  Garage refused 0 to 4 writes in each of these ("Could not reach quorum").
+- SeaweedFS with an owner also hung for up to a minute and refused writes while
+  versions were mixed on the way back.
+- Garage's 1.x gets no more updates (release notes of 2.6.0).
+- Going back is only safe with what the release notes allow. After a major
+  upgrade it means the metadata snapshot and `cluster_layout` from before, and
+  losing what was written since.
+
+### The limits named in the design
+
+"Docs" are Garage's own, version 2.6.0; SeaweedFS's wiki on the same day.
+
+| Limit | Garage, docs | Garage, tried | SeaweedFS, tried |
+| --- | --- | --- | --- |
+| A power cut can corrupt its metadata | yes, "many users" | yes (step 2) | loses recent objects (step 2) |
+| No erasure coding | yes, not planned | – | has it, not tried |
+| No versioning | yes | `501` | works |
+| No object lock | yes, "structurally impossible" | **`200`, and the locked file can be deleted** | works: `403` |
+| No bucket policies, or ACLs | yes | `501` | `204`, `200`; what they allow wasn't tried |
+| No conditional writes | yes, same reason | **`200`, and it overwrites.** Of 8 writers racing for a new name, all 8 were told they won, 10 times of 10 | works: one winner, 10 of 10 |
+| Fills nodes unevenly past 10 nodes per copy | yes | yes, see below | not tried |
+| The number of copies is hard to change | yes, "not officially supported" | with only the setting changed, it refuses to start | changed from 3 to 2 and back while running |
+
+- What Garage's docs do for changing the copies, deleting `cluster_layout` on
+  all stopped nodes and making a new layout, was not tried.
+- Garage does have: expiry rules, quotas (a write past it gets `403`), a key with
+  rights per bucket, parts of a file, uploads in parts.
+- Not in the design, but in Garage's list of known issues: slow with 10 million
+  objects, and with very large files unless `block_size` is raised (step 5).
+
+**Uneven filling**, as Garage's own layout computes it, for equal nodes in
+three sites. The emptiest node is used for:
+
+| Nodes | 3, 6 | 9 | 15, 21 | 30 | 45 | 90 |
+| --- | --- | --- | --- | --- | --- | --- |
+| | 100% | 98% | 92% | 85% | 67% | 56% |
+
+With few nodes, the sites matter more, as each of three copies is in another
+site:
+
+| Nodes, each in a site of its own unless it says so | Room for |
+| --- | --- |
+| 1,000, 1,000 and 100 GB | 100 GB |
+| 1,000, 500, 500 and 100 GB | 549 GB |
+| 1,000, 1,000, 1,000, 100 and 100 GB | 1,067 GB |
+| two of 1,000 GB in one site, and 500 GB in another | 500 GB |
+
+### What Docktrine must do
+
+With Garage:
+
+- Refuse conditional writes and object lock itself, or never pass them on:
+  `200` is a promise Garage doesn't keep. Nothing may rely on them, like the
+  counter that shuts out the old gateway.
+- Before a drain, send clients to other nodes, or make the node a gateway.
+- Count the copies itself to say when a move is done, and say that nothing
+  seems to happen for the first 10 minutes.
+- Upgrade a node at a time within a major version, and all at once between
+  major versions, with a snapshot from before. Show "can't go back" where the
+  release notes say so: from 2.5.0 on, not to anything older.
+- Show the room a layout gives before it is applied, and what limits it.
+
+With SeaweedFS:
+
+- Maintenance mode before every drain, then check that the node is empty.
+- Move a master by stopping all nodes together, and say so first.
+- Give a bucket an owner only once there is no going back to before 4.60.
+- Add a fourth node before anything that takes one away, as writes need every
+  copy (step 2).

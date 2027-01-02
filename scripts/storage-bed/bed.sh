@@ -15,8 +15,9 @@
 #   bed.sh fill N [MB]                   # fill /data, but for MB (0)
 #   bed.sh unfill N
 #   bed.sh slow N DELAY [RATE] [LOSS]    # each way: slow 2 50ms 20mbit 1%
+#   bed.sh apart 40ms,20mbit,1% 1 2 3,4  # sites with slow links between them
 #   bed.sh unplug N                      # its network drops everything
-#   bed.sh plug N                        # a normal link again
+#   bed.sh plug N                        # a normal link again, also after apart
 #   bed.sh objects put|check ...         # write and check objects, from here
 #   bed.sh selftest                      # does every failure do what it says?
 #   bed.sh down                          # remove the bed
@@ -255,6 +256,18 @@ fill() { # fill N [MB]
 	EOF
 }
 
+apart() { # apart DELAY[,RATE[,LOSS]] SITE SITE...: each site is nodes, like 3,4
+	local speed="${1:-}" site n others
+	[ $# -ge 3 ] || die "apart takes a delay and at least two sites: apart 40ms,20mbit 1 2 3,4"
+	shift
+	names ${*//,/ } >/dev/null
+	for site in "$@"; do
+		# Each node delays what it sends, so there and back is twice the delay
+		others="$(for n in ${*//,/ }; do [[ ",$site," == *",$n,"* ]] || echo "$net.1$n"; done)"
+		for n in ${site//,/ }; do link "$n" far "$speed" $others; done
+	done
+}
+
 down() {
 	local ids
 	ids="$(docker ps -aq --filter "label=$label=$p")"
@@ -340,6 +353,13 @@ selftest() {
 	expect yes "is still there to run commands on" on 1 true
 	link 1 up
 	expect yes "plugged in again" ping_1
+	apart 50ms,20mbit 1 2
+	expect yes "sites apart: 100 ms there and back" slower_than 100
+	here_1() { ping -c 3 -i 0.3 "$net.11" | tee /dev/stderr | awk -F/ '/^rtt/ {exit !($5 + 0 < 20)}'; }
+	expect yes "but not from here" here_1
+	link 1 up
+	link 2 up
+	expect yes "and together again" eval '! slower_than 50'
 
 	on 1 sh -c 'cd /data/selftest/* 2>/dev/null || cd "$(ls -d /data/selftest/* | head -1)"
 		rm 000001; printf x | dd of=000002 bs=1 seek=100 conv=notrunc 2>/dev/null' </dev/null
@@ -355,7 +375,7 @@ unfill() { on "$1" sh -c 'rm -f /data/bed-fill* && sync' </dev/null; }
 command="${1:-}"
 [ $# = 0 ] || shift
 case "$command" in
-up | status | on | copy | fill | unfill | down | clean | selftest) "$command" "$@" ;;
+up | status | on | copy | apart | fill | unfill | down | clean | selftest) "$command" "$@" ;;
 load) for n in $(nodes); do docker save "$@" | on "$n" docker load -q; done ;;
 kill) kill_nodes "$@" ;;
 cut) cut_power "$@" ;;
