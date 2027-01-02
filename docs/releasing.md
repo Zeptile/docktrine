@@ -10,7 +10,8 @@ version (`docktrine --version`).
 ## Cutting a release
 
 1. Make sure `main` is green (the CI workflow runs `go vet`, `go test`, the web
-   build and a Docker build on every pull request and push to `main`).
+   build and a Docker build on every push to `main`; a pull request with only
+   docs or release notes skips the slow jobs).
 2. Pick the version and add its [release notes](#release-notes) to
    `CHANGELOG.md`, on `main`.
    Also look through the advisories named in

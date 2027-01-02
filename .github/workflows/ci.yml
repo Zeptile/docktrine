@@ -1,8 +1,9 @@
 name: CI
 
 # A pull request into a milestone runs the slow jobs only when it changes what
-# they test (see changes). Everything runs after each merge into the milestone,
-# and on every other pull request.
+# they test (see changes), and one that changes only docs or release notes runs
+# none of them. Everything runs on every other pull request, and after each merge
+# into main or a milestone.
 on:
   pull_request:
   push:

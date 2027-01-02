@@ -3,18 +3,22 @@
 #
 #   .github/scripts/ci-changes.sh <the pull request's base branch, or "">
 #
-# All of them, except on a pull request into a milestone: there only those whose
-# code it changes. HEAD is then GitHub's merge of the pull request, so HEAD^1 is
-# the milestone.
+# All of them, except on a pull request
+#   - into a milestone: only those whose code it changes
+#   - that changes nothing but docs and release notes: none
+# On a pull request HEAD is GitHub's merge of it, so HEAD^1 is its base.
 set -euo pipefail
 
 files=
 all=true
-if [[ "${1:-}" == milestone/* ]]; then
-	all=false
+# What a release's notes change: the change log, docs, and the date of the
+# advisories in versions.yaml, which the go job tests
+docs='^(.*\.md|docs/.*|internal/nodechecks/versions\.yaml)$'
+if [[ -n "${1:-}" ]]; then
 	files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
 	echo "Changed:" >&2
 	echo "$files" >&2
+	if [[ "$1" == milestone/* ]] || { [[ -n "$files" ]] && ! grep -qvE "$docs" <<<"$files"; }; then all=false; fi
 fi
 
 # pick NAME REGEX: whether a changed file matches
