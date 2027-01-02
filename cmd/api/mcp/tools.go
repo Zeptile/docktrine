@@ -439,7 +439,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_backups", Title: "List backups",
-		Description: "An environment's volume backups, newest first, with their status. Works for destroyed environments too.",
+		Description: "An environment's volume backups, newest first, with their status. Status elsewhere: it's only in the destinations listed in copies, and can be restored like one that succeeded. Works for destroyed environments too.",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/backups"} },

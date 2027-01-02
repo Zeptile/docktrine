@@ -708,3 +708,61 @@ func TestS3NotProvided(t *testing.T) {
 		t.Error("there is a link for a part")
 	}
 }
+
+// A node has only links, and sends checksums that they don't name.
+func TestS3StandInLinkSender(t *testing.T) {
+	place, keys, _ := standIn(t)
+	linkSender(t, bucket(t, place, keys, everything, false), place.CACert)
+}
+
+func TestS3LinkSender(t *testing.T) {
+	f := storagetest.NewSecureS3(t)
+	s, err := storage.NewS3(f.Place("p"), f.Keys, everything)
+	if err != nil {
+		t.Fatal(err)
+	}
+	linkSender(t, s, f.Place("").CACert)
+}
+
+func linkSender(t *testing.T, s storage.Uploader, ca string) {
+	sender, err := storage.NewLinkSender(ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "sent/by-link"
+	id, err := s.NewUpload(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parts []storage.Part
+	for i, data := range [][]byte{bytes.Repeat([]byte("a"), storage.MinPart), []byte("b")} {
+		link, err := s.LinkPart(name, id, i+1, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		etag, err := sender.Put(t.Context(), link, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts = append(parts, storage.Part{Number: i + 1, Size: int64(len(data)), ETag: etag})
+		// It's for this part only
+		other := strings.Replace(link, fmt.Sprintf("partNumber=%d", i+1), "partNumber=9", 1)
+		if _, err := sender.Put(t.Context(), other, data); err == nil {
+			t.Error("the link of one part wrote another")
+		} else if strings.Contains(err.Error(), "Signature=") {
+			t.Errorf("the error has the link in it: %v", err)
+		}
+	}
+	there, err := s.Parts(t.Context(), name, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range there {
+		if i >= len(parts) || p.Size != parts[i].Size || strings.Trim(p.ETag, `"`) != strings.Trim(parts[i].ETag, `"`) {
+			t.Errorf("part %d: %+v, sent as %+v", i+1, p, parts)
+		}
+	}
+	if err := s.Finish(t.Context(), name, id, parts); err != nil {
+		t.Fatal(err)
+	}
+}

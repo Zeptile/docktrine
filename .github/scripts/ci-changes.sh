@@ -29,5 +29,5 @@ pick image 'internal/deploy/|Dockerfile$|docker-entrypoint\.sh$|scripts/test-(fi
 # test-gateway.sh reads the installer
 pick lb 'lb/|internal/(lb|wgnet)/|scripts/install-server\.sh$'
 # Its tests include some of internal/deploy
-pick wg 'wg/|internal/(wgnet|nodeports|isolation|deploy)/'
+pick wg 'wg/|internal/(wgnet|nodeports|isolation|deploy|storage)/'
 pick install_cli 'scripts/install-cli\.|scripts/test-(install-cli|cli-)|build\.sh$'

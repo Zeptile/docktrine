@@ -3,6 +3,7 @@
   import { onMount, onDestroy, tick } from "svelte";
   import {
     api,
+    backupIsGood,
     type EnvironmentDetail,
     type Deployment,
     type BackupList,
@@ -117,7 +118,7 @@
   // Volumes a purge left because the environment took them over from an import
   let destroyed: DestroyResult | null = null;
   let backupList: BackupList | null = null;
-  $: keptBackups = backupList?.backups.filter((b) => b.status === "succeeded") ?? [];
+  $: keptBackups = backupList?.backups.filter(backupIsGood) ?? [];
 
   async function openDestroy() {
     showDestroy = true;

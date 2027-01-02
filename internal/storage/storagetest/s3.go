@@ -2,9 +2,14 @@ package storagetest
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/md5"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
@@ -12,6 +17,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -66,6 +73,37 @@ func NewSecureS3(t testing.TB, lies ...storage.Feature) *S3 {
 	return newS3(t, httptest.NewTLSServer, lies)
 }
 
+// NewS3For is NewSecureS3 on every address of this machine, and says that it's
+// at ip: for containers, which can't reach 127.0.0.1.
+func NewS3For(t testing.TB, ip string, lies ...storage.Feature) *S3 {
+	at := net.ParseIP(ip)
+	if at == nil {
+		t.Fatalf("not an address: %q", ip)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour),
+		IsCA: true, BasicConstraintsValid: true, IPAddresses: []net.IP{at, net.IPv4(127, 0, 0, 1)}}
+	der, err := x509.CreateCertificate(rand.Reader, is, is, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newS3(t, func(h http.Handler) *httptest.Server {
+		s := httptest.NewUnstartedServer(h)
+		s.Listener.Close()
+		if s.Listener, err = net.Listen("tcp", ":0"); err != nil {
+			t.Fatal(err)
+		}
+		s.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+		s.StartTLS()
+		return s
+	}, lies)
+	f.URL = fmt.Sprintf("https://%s:%d", ip, f.Listener.Addr().(*net.TCPAddr).Port)
+	return f
+}
+
 func newS3(t testing.TB, start func(http.Handler) *httptest.Server, lies []storage.Feature) *S3 {
 	f := &S3{
 		Keys:    storage.S3Keys{AccessKey: "AKTEST", SecretKey: "secret/key+test"},
@@ -111,6 +149,20 @@ func (f *S3) Set(name string, data []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.objects[name] = stored{data, time.Now()}
+}
+
+// Data is what an object holds, as it's stored.
+func (f *S3) Data(name string) []byte {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.objects[name].data
+}
+
+// Remove takes an object away.
+func (f *S3) Remove(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.objects, name)
 }
 
 // Uploads is how many aren't finished.

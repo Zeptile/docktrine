@@ -123,7 +123,9 @@ with `9abec7232e674d247d72066bfb27eecffb2336`.
 **Storage keys** are random, 32 bytes, apart from `secret.key`, which encrypts
 them in the database. An object says which one it needs. A new one is used only
 once a kit that holds it was downloaded, and old ones stay as long as anything
-needs them.
+needs them. **The very first is used at once:** backups start before there is a
+kit, and waiting would keep them on the nodes they protect against. Until a kit
+holds it, copies elsewhere are lost with the gateway, which the UI must say.
 
 **A node never gets a storage key.** For a backup it gets the key of that one
 object, for one try: the same key for different data would weaken the encryption,
@@ -206,8 +208,8 @@ meaning, so an older release can still read them.
 | --- | --- |
 | `storage_destinations` | `uid`, `name`, `kind` (local, node, s3, cluster), `server_id` (of a node's disk), `settings` (JSON: address, bucket, prefix, region), `credentials` (encrypted), `provides` (JSON), `state` (checking, ok, failing, removing), `message`, `checked_at`, who and when |
 | `storage_keys` | `id` (8 bytes, hex), `key` (encrypted), `state` (waiting for a kit, current, old), `created_at` |
-| `storage_uses` | `use` (self, streams, backups, images, databases), `destination_id`, `keep_days`. Where things go unless the app says otherwise. Backups may have several rows, the others one |
-| `backup_copies` | `uid`, `backup_id`, `destination_id`, `status` (running, succeeded, failed, deleting), `objects` (JSON: name, size, SHA-256), `size`, `checked_at`, `message`, times. One row for each place a backup is in |
+| `storage_uses` | `use` (self, streams, backups, images, databases), `destination_id`, `keep`, `keep_days`. Where things go unless the app says otherwise. Backups may have several rows, the others one. For backups no destination is the app's own node, and no row at all is that alone |
+| `backup_copies` | `uid`, `backup_id`, `destination_id`, `status` (running, succeeded, failed, deleting), `objects` (JSON: name, size, SHA-256), `size`, `leftovers` (failed, and objects may be left), `checked_at`, `message`, times. One row for each destination a backup is in; the app's own node is the backup's own row |
 | `storage_streams` | `uid`, `kind` (self, app), `app`, `environment`, `file` (the path in the container), `number`, `follows` (the `uid` before it, and up to where), `server`, `volume`, `destination_id`, `access_key`, `secret` (encrypted), `state` ([streams](#streams)), `last_txid`, `sent_at`, `behind_since`, `wal_bytes`, `local_bytes`, `ended_at`, `keep_until`, `message`. Unique: one that isn't ended for each app, environment and file |
 | `storage_kept` | What a move or a restore left behind: `app`, `environment`, `server`, `volume`, `why` (moved, lost, restored), `state` (pending: not seen stopped, stopped, kept), `stream_uid`, `cut_txid`, `keep_until` |
 | `storage_operations` | As `managed_database_operations`: `kind`, `subject`, `phase`, `params`, `status` (running, undoing, succeeded, failed), `message`, `log`, who, times. Unique: one running or undoing for each `subject` |
@@ -218,7 +220,8 @@ meaning, so an older release can still read them.
 | `storage_buckets` | `uid`, `name`, `destination_id`, `engine_id`, `quota_bytes`, `quota_objects`, `expire_days`, `public_route_id`, who and when |
 | `storage_bucket_keys` | `bucket_id`, `name`, `rights` (read, write), `access_key`, `secret` (encrypted), `app`, `environment` and `secret_prefix` (when it is a link's), `state` |
 | `registry_blobs` (changed) | gains `unused_since`, nullable |
-| `environments` (changed) | gains `sqlite` (JSON: the files and what happens when the node is lost) |
+| `backups` (changed) | gains `stopped`: the containers a running backup stopped |
+| `environments` (changed) | gains `backup_places` (JSON: where its backups go and how many are kept, if not where everyone's do), and `sqlite` (JSON: the files and what happens when the node is lost) |
 | `network_members` (changed) | gains `gateway_key` (the public key of the gateway it trusts, as far as Docktrine knows) |
 
 `docktrine_meta` gains `install_uid`, `copy_counter` (number and `uid`) and
@@ -607,13 +610,23 @@ about 5 seconds. The docs and the setting say so. Other apps stay on
 
 - **On the app's own node** as today, in the same place and format. That stays
   the default, and the page warns when it's the only copy.
-- **Elsewhere:** the helper container reads the volume, packs and encrypts it,
-  with the key of that one object, and sends it.
+- **Elsewhere:** a helper container of the agent's image (`docktrine-wg send`)
+  reads the data, packs and encrypts it, with the key of that one object, and
+  sends it. Docktrine talks to it over its input and outputs
+  (`internal/storage/sending`).
   - To S3 or the cluster, straight from the node, in parts of 64 MB, each with a
     link that is good for that part only and for an hour. Docktrine finishes the
     upload itself once it has all parts and sizes. So the node can't read,
     replace or delete anything, and the gateway doesn't carry the data.
-  - Where the node can't reach it, or there are no links, Docktrine passes it on.
+  - Where the node can't reach it, or there are no links, Docktrine passes it on,
+    one part at a time. Whether the node can is tried before the app stops.
+- **How long the app is stopped:** with a copy on its node, only for that one, which
+  is then sent while the app runs. Without one, until every destination has it.
+- **One good copy makes a good backup,** also before a deploy. When the node has no
+  room, the destinations still get theirs.
+- **How many are kept** is counted in each place by itself: the newest `keep`, and all
+  from the last `keep_days`. Without either, as many as the environment says. The
+  newest good one in each place stays.
 - `list` is written last, then the row becomes `succeeded`. A copy without a
   `list` is never offered.
 
@@ -622,13 +635,16 @@ about 5 seconds. The docs and the setting say so. Other apps stay on
 | The node, or the helper | The copy is `failed`, the upload is ended, and the other copies aren't affected |
 | Docktrine | At the start, a `running` copy whose helper is gone is `failed`. One with a `list` is checked, and then `succeeded` |
 | While deleting | `list` goes first. The rest is deleted again |
+| Docktrine, while the app is stopped for a backup | The containers it stopped are in the backup's row, and start at the next start |
 
 **Restoring** fetches everything first and checks it, then stops the app. So a
-copy that is damaged or can't be reached never costs the data that is there.
+copy that is damaged or can't be reached never costs the data that is there. The
+node's own is tried first, then the others. Docktrine decrypts a copy and hands it
+to the node, in a volume that goes when Docktrine does.
 
 An environment's `backups` row stays what it is today. When there is no copy on
 its own node, its status is `elsewhere`, which an older release doesn't offer to
-restore.
+restore. When nothing else is left of it, its row goes.
 
 ## Images
 

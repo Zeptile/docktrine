@@ -317,10 +317,13 @@ func (h *Handler) dashboard(ctx context.Context, now time.Time) (*Dashboard, err
 			b.LastError, b.FailedAt = backups[0].Message, &backups[0].CreatedAt
 		}
 		for _, bk := range backups {
-			if bk.Status != database.BackupSucceeded {
+			if bk.Status != database.BackupSucceeded && bk.Status != database.BackupElsewhere {
 				continue
 			}
-			d.BackupBytes += bk.Size
+			// What the nodes keep
+			if bk.Status == database.BackupSucceeded {
+				d.BackupBytes += bk.Size
+			}
 			if b.LastGood == nil {
 				at := bk.CreatedAt
 				b.LastGood, b.Size = &at, bk.Size

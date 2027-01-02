@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
-  import { api, type Backup, type BackupList, type Deployment, ApiError } from "$lib/api";
+  import { api, backupIsGood, type Backup, type BackupList, type Deployment, ApiError } from "$lib/api";
   import { timeAgo, bytes, duration, shortImage } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
+  import { names } from "$lib/databases";
   import { toast } from "$lib/toast";
   import { can } from "$lib/session";
   import Button from "./ui/Button.svelte";
@@ -41,7 +42,7 @@
   }
   $: policy = current?.spec?.backup?.before ?? "setup";
   $: keep = current?.spec?.backup?.keep || list?.keep || 5;
-  $: newestOk = backups.find((b) => b.status === "succeeded");
+  $: newestOk = backups.find(backupIsGood);
 
   onMount(load);
   onDestroy(() => clearTimeout(timer));
@@ -56,7 +57,8 @@
     }
     // From the fresh list: the reactive `running` only updates after this
     // function returns, so it would still say what the last load saw
-    if (list && isRunning(list)) timer = setTimeout(load, 1500);
+    const sending = list?.backups.some((b) => b.copies?.some((c) => c.status === "running"));
+    if (list && (isRunning(list) || sending)) timer = setTimeout(load, 1500);
   }
 
   async function backUpNow() {
@@ -117,7 +119,7 @@
     const last = b.id === newestOk?.id;
     const ok = await confirmAction({
       title: `Delete backup #${b.id}?`,
-      message: `Deletes its files (${bytes(b.size)}) from ${b.server}.${last ? " It's the newest backup that finished, so there'd be nothing to go back to until the next one." : ""}`,
+      message: `Deletes its files (${bytes(b.size)}) from ${names(places(b))}.${last ? " It's the newest backup that finished, so there'd be nothing to go back to until the next one." : ""}`,
       confirmLabel: "Delete backup",
       danger: true,
     });
@@ -140,6 +142,14 @@
   function describe(item: Backup["items"][number]) {
     return item.kind === "stack" ? "the stack's directory" : item.name;
   }
+
+  // Where a backup can be restored from
+  function places(b: Backup) {
+    return [...(b.status === "elsewhere" ? [] : [b.server]), ...(b.copies ?? []).filter((c) => c.status === "succeeded").map((c) => c.destination)];
+  }
+
+  // What to say about a copy that can't be restored from
+  const copyStates: Record<string, string> = { running: "being sent", failed: "failed", deleting: "being deleted" };
 
   function why(b: Backup) {
     if (b.triggered_by) return `Before deploy #${b.triggered_by}, since ${b.reason}`;
@@ -202,7 +212,7 @@
                 <span class="flex items-baseline gap-2.5">
                   <span class="nixie">{b.id}</span>
                   <span class="text-sm" title={new Date(b.created_at).toLocaleString()}>{timeAgo(b.created_at)}</span>
-                  {#if b.status === "succeeded"}
+                  {#if backupIsGood(b)}
                     <span class="text-xs text-muted-foreground">{bytes(b.size)}</span>
                   {:else if b.status === "running"}
                     <span class="text-xs text-warning">backing up…</span>
@@ -218,7 +228,7 @@
             </button>
             {#if canManage && b.status !== "running"}
               <div class="flex items-center gap-1.5 ml-auto">
-                {#if b.status === "succeeded"}
+                {#if backupIsGood(b)}
                   <Button size="sm" variant="outline" disabled={acting || running || deploying} onclick={() => chooseRestore(b)}>
                     <History /> Restore
                   </Button>
@@ -304,8 +314,17 @@
               <p class="text-muted-foreground text-[13px]">
                 {#if b.deployment_id}Taken while #{b.deployment_id} ran. {/if}
                 {#if b.finished_at}Took {duration(b.created_at, b.finished_at)}. {/if}
-                In <span class="font-mono break-all">{b.path}</span> on {b.server}.
+                {#if b.status === "elsewhere"}
+                  Only in {names(places(b))}, encrypted.
+                {:else}
+                  In <span class="font-mono break-all">{b.path}</span> on {b.server}{#if places(b).length > 1}, and encrypted in {names(places(b).slice(1))}{/if}.
+                {/if}
               </p>
+              {#each (b.copies ?? []).filter((c) => c.status !== "succeeded") as c}
+                <p class="text-[13px] break-words {c.status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}">
+                  {c.destination}: {copyStates[c.status]}{c.message ? `. ${c.message}` : ""}
+                </p>
+              {/each}
             </div>
           {/if}
         </li>

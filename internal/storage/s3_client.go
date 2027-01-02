@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/md5"
 	"crypto/sha256"
@@ -55,6 +56,10 @@ type call struct {
 	stall time.Duration
 	// Counts the tries, for who wants to know
 	tries *int
+	// In place of s3Tries
+	most int
+	// Where to, in place of key and query. It says itself who may
+	link string
 }
 
 // answerError is an answer of the server that isn't a yes.
@@ -165,7 +170,7 @@ func (s *S3) repeat(ctx context.Context, c call, try func() error) error {
 		} else if c.once || errors.Is(err, errForbidden) || errors.Is(err, errUntrusted) {
 			return err
 		}
-		if n == s3Tries-1 {
+		if n == cmp.Or(c.most, s3Tries)-1 {
 			return err
 		}
 		// Not all at the same moment
@@ -190,7 +195,11 @@ func (s *S3) send(ctx context.Context, c call) (*http.Response, error) {
 	w.ctx, w.cancel = context.WithCancelCause(ctx)
 	w.timer = time.AfterFunc(stall, func() { w.cancel(errStalled) })
 
-	req, err := http.NewRequestWithContext(w.ctx, c.method, s.address(c.key, c.query).String(), nil)
+	address := c.link
+	if address == "" {
+		address = s.address(c.key, c.query).String()
+	}
+	req, err := http.NewRequestWithContext(w.ctx, c.method, address, nil)
 	if err != nil {
 		w.end()
 		return nil, errors.New("the address of the storage isn't valid")
@@ -210,8 +219,10 @@ func (s *S3) send(ctx context.Context, c call) (*http.Response, error) {
 		sum := md5.Sum(c.body)
 		req.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(sum[:]))
 	}
-	sum := sha256.Sum256(c.body)
-	s.sign(req, hex.EncodeToString(sum[:]), time.Now())
+	if c.link == "" {
+		sum := sha256.Sum256(c.body)
+		s.sign(req, hex.EncodeToString(sum[:]), time.Now())
+	}
 
 	resp, err := s.client.Do(req)
 	if err != nil {

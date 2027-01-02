@@ -13,6 +13,8 @@
   // Deployment statuses and container states, as navigation lights
   const lights: Record<string, string> = {
     succeeded: "light-live",
+    // A backup that is only in destinations
+    elsewhere: "light-live",
     running: "light-deploying",
     pending: "light-queued",
     failed: "light-failed",

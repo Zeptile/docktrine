@@ -617,6 +617,24 @@ func (db *DB) InProgress() ([]string, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	// A backup that is on its node already, and on its way elsewhere
+	copies, err := db.Query(`SELECT DISTINCT b.id, b.app, b.environment FROM backup_copies c JOIN backups b ON b.id = c.backup_id
+		WHERE c.status = ? AND c.created_at > ? AND b.status <> ? ORDER BY b.id`, CopyRunning, since, BackupRunning)
+	if err != nil {
+		return nil, err
+	}
+	defer copies.Close()
+	for copies.Next() {
+		var id int64
+		var app, env string
+		if err := copies.Scan(&id, &app, &env); err != nil {
+			return nil, err
+		}
+		busy = append(busy, fmt.Sprintf("%s/%s backup #%d", app, env, id))
+	}
+	if err := copies.Err(); err != nil {
+		return nil, err
+	}
 	// These go on after a restart, but the database may be down meanwhile.
 	// One that is only waiting for a lost node to clean up doesn't count
 	databases, err := db.Query(`SELECT d.name, o.kind FROM managed_database_operations o

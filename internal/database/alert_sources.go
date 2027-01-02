@@ -345,8 +345,8 @@ func (db *DB) FailedBackups() ([]FailedBackup, error) {
 	}
 	for i := range out {
 		var at time.Time
-		err := db.QueryRow(`SELECT created_at FROM backups WHERE app = ? AND environment = ? AND status = ? ORDER BY id DESC LIMIT 1`,
-			out[i].App, out[i].Environment, BackupSucceeded).Scan(&at)
+		err := db.QueryRow(`SELECT created_at FROM backups WHERE app = ? AND environment = ? AND status IN (?, ?) ORDER BY id DESC LIMIT 1`,
+			out[i].App, out[i].Environment, BackupSucceeded, BackupElsewhere).Scan(&at)
 		if err == nil {
 			out[i].LastGood = &at
 		} else if err != sql.ErrNoRows {

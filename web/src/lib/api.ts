@@ -1464,7 +1464,9 @@ export interface Backup {
   path: string;
   // Reads after "since"
   reason: string;
-  status: "running" | "succeeded" | "failed";
+  // Of the one on the app's own node. elsewhere: only its copies are left, or
+  // were ever made
+  status: "running" | "succeeded" | "failed" | "elsewhere";
   message?: string;
   // What ran when it was taken
   deployment_id?: number;
@@ -1478,7 +1480,22 @@ export interface Backup {
   created_at: string;
   finished_at?: string;
   restored_at?: string;
+  // Those in destinations
+  copies?: BackupCopy[];
 }
+
+export interface BackupCopy {
+  destination: string;
+  status: "running" | "succeeded" | "failed" | "deleting";
+  size: number;
+  message?: string;
+  checked_at?: string;
+  created_at: string;
+  finished_at?: string;
+}
+
+// Whether it can be restored
+export const backupIsGood = (b: Backup) => b.status === "succeeded" || b.status === "elsewhere";
 
 export interface BackupList {
   backups: Backup[];

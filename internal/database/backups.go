@@ -96,6 +96,8 @@ type Backup struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	RestoredAt *time.Time `json:"restored_at,omitempty"`
+	// Those in destinations, when asked for
+	Copies []BackupCopy `json:"copies,omitempty"`
 }
 
 const backupColumns = `id, app, environment, server, path, reason, status, COALESCE(message, ''),
@@ -230,9 +232,15 @@ func (db *DB) SetBackupRestored(id int64) error {
 }
 
 // FailStaleBackups marks backups left running by a previous process as
-// failed; their archives may be incomplete.
+// failed; their archives may be incomplete. So are their copies, except those
+// that may have been finished: only the destination knows.
 func (db *DB) FailStaleBackups() error {
-	_, err := db.Exec(`
+	_, err := db.Exec(`UPDATE backup_copies SET status = ?, message = 'interrupted by server restart', leftovers = 1, finished_at = ?
+		WHERE status = ? AND objects = '[]'`, CopyFailed, time.Now().UTC(), CopyRunning)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`
 		UPDATE backups SET status = ?, message = 'interrupted by server restart', finished_at = ?
 		WHERE status = ?`,
 		BackupFailed, time.Now().UTC(), BackupRunning)

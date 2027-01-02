@@ -1,7 +1,9 @@
 package database
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -81,4 +83,26 @@ func (db *DB) MarkNetworkSeeded() error {
 	_, err := db.Exec(`INSERT INTO docktrine_meta (key, value) VALUES (?, CURRENT_TIMESTAMP)
 		ON CONFLICT(key) DO NOTHING`, metaNetworkSeeded)
 	return err
+}
+
+const metaInstallUID = "install_uid"
+
+// NewUID makes the random ID of something stored: 128 bits as 32 hex digits.
+// Numbers of the database won't do, as one that went back in time hands them
+// out again.
+func NewUID() string {
+	uid := make([]byte, 16)
+	rand.Read(uid)
+	return hex.EncodeToString(uid)
+}
+
+// InstallUID is this Docktrine's own, made when it's first asked for. Its
+// objects are below it, so two can share a bucket.
+func (db *DB) InstallUID() (string, error) {
+	if _, err := db.Exec(`INSERT INTO docktrine_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`, metaInstallUID, NewUID()); err != nil {
+		return "", err
+	}
+	var uid string
+	err := db.QueryRow(`SELECT value FROM docktrine_meta WHERE key = ?`, metaInstallUID).Scan(&uid)
+	return uid, err
 }
