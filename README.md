@@ -334,7 +334,7 @@ Working on Docktrine itself: [Development](docs/development.md) and
 
 ## License
 
-Copyright 2024 Zeptile Software. Licensed under the
+Copyright 2024 Logiciels Zeptile Inc. Licensed under the
 [Apache License 2.0](LICENSE).
 
 v0.5.5 and earlier were released under the MIT license, and stay available
