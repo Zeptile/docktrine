@@ -37,7 +37,7 @@ Then, in a repo:
 			name := topLevelName(cmd)
 			// These change the saved logins, and settle the server
 			// themselves
-			if managesLogins[name] {
+			if managesLogins[name] || completes[name] {
 				return nil
 			}
 
@@ -59,6 +59,9 @@ Then, in a repo:
 	}
 	noKeyNeeded   = map[string]bool{"version": true, "update": true, "init": true}
 	managesLogins = map[string]bool{"login": true, "logout": true, "servers": true}
+	// Cobra's: the shell's script, and what the script runs on Tab. They ask
+	// the server nothing
+	completes = map[string]bool{"completion": true, cobra.ShellCompRequestCmd: true, cobra.ShellCompNoDescRequestCmd: true}
 )
 
 // topLevelName is the command right under docktrine that cmd belongs to.

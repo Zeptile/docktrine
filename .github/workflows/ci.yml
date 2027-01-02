@@ -105,6 +105,24 @@ jobs:
             nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90 \
             nix build path:/work#checks.aarch64-linux.node.nodes.node.system.build.toplevel --no-update-lock-file --no-link -L
 
+  # The CLI's Nix package. A changed go.mod or go.sum needs a new vendorHash in
+  # nix/cli.nix: the failure says which
+  nix-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # From git, as with github:, so that it has the commit and its day
+      - name: Build and run it
+        run: |
+          nix run "git+file://$PWD?shallow=1" --no-update-lock-file -L -- version | tee version.txt
+          grep -F "($(git rev-parse --short=7 HEAD)" version.txt
+
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell
   install-cli:

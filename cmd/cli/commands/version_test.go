@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/spf13/cobra"
 )
 
 func TestCheckServerVersion(t *testing.T) {
@@ -88,6 +90,54 @@ func TestTooOldCLIRefusedBeforeWrite(t *testing.T) {
 		}
 		if resp != nil {
 			resp.Body.Close()
+		}
+	}
+}
+
+// Packages make the completion scripts where nobody is logged in.
+func TestCompletionNeedsNoLogin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
+	t.Setenv("DOCKTRINE_API_URL", "")
+	t.Setenv("DOCKTRINE_API_KEY", "")
+	reset := func() { apiURL, apiKey, baseURL, urlSource, keySource = "", "", "", "", "" }
+	reset() // what other tests left
+	t.Cleanup(reset)
+	for name, wantErr := range map[string]bool{"completion": false, "__complete": false, "status": true} {
+		root := &cobra.Command{Use: "docktrine"}
+		cmd := &cobra.Command{Use: name}
+		root.AddCommand(cmd)
+		if err := rootCmd.PersistentPreRunE(cmd, nil); (err != nil) != wantErr {
+			t.Errorf("%s, not logged in: %v", name, err)
+		}
+	}
+}
+
+// The warning says what to do about it, which isn't "docktrine update" for a
+// CLI from Nix.
+func TestVersionWarningAdvice(t *testing.T) {
+	stderr := os.Stderr
+	t.Cleanup(func() {
+		version.Version, versionChecked, executable, os.Stderr = "dev", false, os.Executable, stderr
+	})
+	version.Version = "v0.7.0" // ahead, so the server isn't asked anything
+	for exe, want := range map[string]string{
+		"/usr/local/bin/docktrine":               `Run "docktrine update".`,
+		"/nix/store/abc-docktrine/bin/docktrine": "github:Zeptile/docktrine/v0.6.0",
+	} {
+		executable = func() (string, error) { return exe, nil }
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = w
+		err = compareWithServer("v0.6.0", nil)
+		os.Stderr = stderr
+		w.Close()
+		got, _ := io.ReadAll(r)
+		if err != nil || !strings.Contains(string(got), want) {
+			t.Errorf("%s: %q, %v; want %q", exe, got, err, want)
 		}
 	}
 }

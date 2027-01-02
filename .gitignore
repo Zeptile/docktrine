@@ -48,6 +48,10 @@ web/dist/
 # Release builds
 /dist/
 
+# What nix build links to
+/result
+/result-*
+
 # Gateway deployment: secrets and keys stay local
 deploy/.env
 deploy/data/

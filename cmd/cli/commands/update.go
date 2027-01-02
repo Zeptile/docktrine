@@ -28,7 +28,8 @@ func init() {
 as the server, and puts it in place of this one. With --api-url it needs no
 login.
 
-With --check, only says whether there's an update.`,
+With --check, only says whether there's an update. A CLI installed with Nix is
+updated there instead: this says to which version.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			check, _ := cmd.Flags().GetBool("check")
@@ -48,10 +49,18 @@ With --check, only says whether there's an update.`,
 				if info.Version == version.Version {
 					fmt.Printf("docktrine is up to date: %s, the same as %s.\n", version.Version, baseURL)
 				} else {
-					fmt.Printf("The server at %s is %s; this CLI is %s.\nRun \"docktrine update\" to install the server's CLI.\n",
-						baseURL, info.Version, version.Version)
+					fmt.Printf("The server at %s is %s; this CLI is %s.\n%s\n",
+						baseURL, info.Version, version.Version, updateAdvice(info.Version))
 				}
 				return nil
+			}
+			if installedByNix() {
+				if info.Version == version.Version {
+					fmt.Printf("docktrine is up to date: %s, the same as %s. It was installed with Nix, so --force doesn't reinstall it.\n", version.Version, baseURL)
+					return nil
+				}
+				return fmt.Errorf("the server at %s is %s, this CLI is %s. %s",
+					baseURL, info.Version, version.Version, updateAdvice(info.Version))
 			}
 			return selfUpdate(info.Version)
 		},
@@ -59,6 +68,41 @@ With --check, only says whether there's an update.`,
 	updateCmd.Flags().Bool("check", false, "Only report whether the server has a different version")
 	updateCmd.Flags().Bool("force", false, "Reinstall even when the versions already match")
 	rootCmd.AddCommand(updateCmd)
+}
+
+// executable is os.Executable, but not in tests.
+var executable = os.Executable
+
+// installedByNix reports whether this binary is in the Nix store, where
+// nothing can be replaced: a new version comes from the flake.
+func installedByNix() bool {
+	exe, err := executable()
+	if err != nil {
+		return false
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return strings.HasPrefix(exe, "/nix/store/")
+}
+
+// firstFlake is the first release whose flake has the CLI.
+const firstFlake = "v0.5.6"
+
+// updateAdvice says how to get the CLI of the server's version, want.
+func updateAdvice(want string) string {
+	if !installedByNix() {
+		return `Run "docktrine update" to install the server's CLI.`
+	}
+	c, ok := version.Compare(want, firstFlake)
+	if !ok {
+		// A development build of the server has no tag to point at
+		return "This CLI was installed with Nix: update it there."
+	}
+	if c < 0 {
+		return "This CLI was installed with Nix, which has no package of " + want + " (the first is " + firstFlake + "): upgrade the server, or install the CLI from it."
+	}
+	return "This CLI was installed with Nix: update it there, to github:Zeptile/docktrine/" + want + "."
 }
 
 // selfUpdate downloads the server's CLI next to this binary, checks it, and
