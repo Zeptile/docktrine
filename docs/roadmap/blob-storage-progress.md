@@ -62,6 +62,10 @@ Change one only with the reason in the notes.
   library's licence before using it; for Garage's admin API, write a small
   client from its documentation. If any of this can't be kept, stop and ask
   the user.
+- **The storage screens** are built as in the prototype, with the user's three
+  answers of 2027-01-02: [what the user
+  answered](blob-storage-screens.md#what-the-user-answered). Step 14 can build
+  its screens, and brings the prototype in line.
 - **The release is v0.6.0,** tagged by hand after the last step.
 
 ## For every step
@@ -164,7 +168,7 @@ Change one only with the reason in the notes.
     - Not tried: two WireGuard entrances at once (step 19), links for parts of an upload (step 12), importing Garage keys (step 37).
 - [x] **8. Every storage screen, as a whole.** A clickable prototype with made-up data: overview, destinations, backups, Docktrine's own copy, SQLite, cluster, buckets, files. Shared components listed, in light, dark and phone width. The user looks at it before step 14.
   - **Notes (step 8):**
-    - **The user hasn't looked at it yet.** Before step 14 they should, and answer the three questions at the end of [the storage screens](blob-storage-screens.md#to-look-at-before-step-14). Step 14 asks, and doesn't choose for them.
+    - **The user answered the three questions** on 2027-01-02: [what the user answered](blob-storage-screens.md#what-the-user-answered). Nothing is left to ask before step 14's screens.
     - The prototype is `web/prototypes/storage`: `npx vite build --config prototypes/storage/vite.config.ts` in `web` makes one file to open. The bar at its bottom picks the install.
     - Addresses, words, new shared parts and which step builds what are in blob-storage-screens.md. Parts move to `web/src/lib/components/ui` with the first step that needs them, and are added to `docs/ui.md` then.
     - An app's backups and SQLite are tabs of the app's page, not of Storage, whose lists lead there.

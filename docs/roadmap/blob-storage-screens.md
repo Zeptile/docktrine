@@ -11,6 +11,7 @@ two differ, the prototype counts. Rules for all pages are in
 
 **Storage** is a page under Data, between Databases and Registry. What is about
 one app is on the app's own page, and the lists in Storage lead there.
+**Buckets** is a page of its own, next to Storage.
 
 | Address | Shows | Step |
 | --- | --- | --- |
@@ -26,10 +27,10 @@ one app is on the app's own page, and the lists in Storage lead there.
 | `#/apps/<app>/<env>/sqlite[/restore\|/move\|/lost]` | One app's files, going back, moving, what happens when its node is lost | 30 |
 | `#/storage/cluster[/new\|/add\|/outside\|/restore\|/upgrade]` | What is at risk, nodes, the copy outside, upkeep, the engine and its licence | 39 |
 | `#/storage/cluster/nodes/<node>[/drain\|/replace]` | One node, and how it reaches the others | 39 |
-| `#/storage/buckets[/new]` | Every bucket | 48 |
-| `#/storage/buckets/<name>[/files/<folders>[/-/<file>]]` | Its files, a folder at a time, uploads | 46, 48 |
-| `#/storage/buckets/<name>/access[/link\|/key]` | Linked apps and other keys, what this place can do | 48 |
-| `#/storage/buckets/<name>/settings[/public\|/rules\|/delete]` | Public address, limit, old files | 48 |
+| `#/buckets[/new]` | Every bucket | 48 |
+| `#/buckets/<name>[/files/<folders>[/-/<file>]]` | Its files, a folder at a time, uploads | 46, 48 |
+| `#/buckets/<name>/access[/link\|/key]` | Linked apps and other keys, what this place can do | 48 |
+| `#/buckets/<name>/settings[/public\|/rules\|/delete]` | Public address, limit, old files | 48 |
 
 A tab is added with the step that builds it, not before. Each drawer has an
 address, as on the other pages. Creating a cluster is a page, as creating a
@@ -93,11 +94,18 @@ detail](blob-storage-details.md#tables):
   and MCP say the same
 - what differs after a rebuild, and what a person chose about each
 
-## To look at before step 14
+## What the user answered
 
-The user looks at the prototype and says what should change. Until then the
-screens are a proposal. Open questions for them:
+On 2027-01-02, to the three questions of step 8. Everything else stays as
+proposed. Until step 14 has changed the prototype to match, this counts where
+the two differ.
 
-1. Seven tabs on one page, or SQLite and buckets as pages of their own?
-2. Is "If you lose…" clear, and the right thing to show first after problems?
-3. An app's Backups and SQLite as two tabs, or one called Data?
+1. **Buckets are a page of their own** under Data, next to Storage: people
+   create, browse and link them, as they do databases. SQLite stays a tab of
+   Storage, which then has six.
+2. **"If you lose…" stays, right after what needs someone.** Its column "Then"
+   is called "What happens", and a row that isn't fine gives the reason itself,
+   such as "May not come back: the recovery kit is out of date", not "see what
+   needs you".
+3. **An app's Backups and SQLite stay two tabs.** SQLite is only there for an
+   app that uses it.
