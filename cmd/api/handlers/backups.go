@@ -97,7 +97,7 @@ func (h *Handler) CreateBackup(c *fiber.Ctx) error {
 
 // RestoreBackup godoc
 // @Summary Restore a backup
-// @Description Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data.
+// @Description Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. With redeploy the environment moves there; without, only the data does.
 // @Tags backups
 // @Accept json
 // @Produce json
@@ -114,6 +114,8 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 	}
 	var body struct {
 		Redeploy bool `json:"redeploy"`
+		// Empty for where the environment is
+		Node string `json:"node"`
 	}
 	if len(c.Body()) > 0 {
 		if err := c.BodyParser(&body); err != nil {
@@ -121,13 +123,39 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 		}
 	}
 	p := middleware.GetPrincipal(c)
-	hostAccess := p.Can(access.AppsDeployHost, access.Resource{Server: b.Server, App: b.App, Env: b.Environment})
+	server, err := h.deployer.RestoreNode(b, body.Node)
+	if err != nil {
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	}
+	target := access.Resource{Server: server.Name, App: b.App, Env: b.Environment}
+	// The route looked at the node that the environment is on
+	if !p.Can(access.BackupsManage, target) {
+		return forbidden(c, access.BackupsManage, target)
+	}
+	if body.Node != "" {
+		middleware.AuditDetail(c, "node", server.Name)
+	}
+	// Moving it is a deploy to a node that it isn't on, and takes it from
+	// the one that it is on
+	if moved, err := h.movesTo(b, server.Name); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	} else if moved != "" && body.Redeploy {
+		for _, name := range []string{server.Name, moved} {
+			if on := (access.Resource{Server: name, App: b.App, Env: b.Environment}); !p.Can(access.AppsDeploy, on) {
+				return forbidden(c, access.AppsDeploy, on)
+			}
+		}
+	}
+	hostAccess := p.Can(access.AppsDeployHost, target)
 	// Before the data is replaced: a redeploy refused after that would leave
 	// the environment stopped
 	if body.Redeploy && hostAccess && p.Unconfirmed {
 		return middleware.AskConfirm(c, "this deploys what ran when the backup was taken, which may reach the node")
 	}
-	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c), hostAccess, h.pullAccess(p, b.App, b.Environment))
+	res, err := h.deployer.Restore(b, deploy.RestoreOptions{
+		// By name, so that it's the one that was just looked at
+		Node: server.Name, Redeploy: body.Redeploy, CreatedBy: createdBy(c), HostAccess: hostAccess, Pull: h.pullAccess(p, b.App, b.Environment),
+	})
 	if errors.Is(err, deploy.ErrHostAccess) || errors.Is(err, deploy.ErrImageAccess) {
 		return deployRefused(c, err)
 	}
@@ -139,9 +167,33 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 	return c.JSON(res)
 }
 
+// movesTo is the node that an environment leaves when its backup is restored
+// on server and deployed there; empty when it's there already. One that no
+// longer exists leaves the node of its backup.
+func (h *Handler) movesTo(b *database.Backup, server string) (string, error) {
+	from := b.Server
+	env, err := h.db.GetEnvironment(b.App, b.Environment)
+	if err != nil {
+		return "", err
+	}
+	if env != nil {
+		if from = env.Server; from == "" {
+			s, err := h.db.ResolveServer("")
+			if err != nil {
+				return "", err
+			}
+			from = s.Name
+		}
+	}
+	if from == server {
+		return "", nil
+	}
+	return from, nil
+}
+
 // DeleteBackup godoc
 // @Summary Delete a backup
-// @Description Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does.
+// @Description Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does. Of a node that was removed from Docktrine, the files stay.
 // @Tags backups
 // @Produce json
 // @Param app path string true "App name"

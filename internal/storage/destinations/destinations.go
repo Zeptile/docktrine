@@ -36,11 +36,22 @@ func invalid(format string, args ...any) error { return &InvalidError{fmt.Errorf
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// CheckName refuses names that a destination can't have.
+func CheckName(name string) error {
+	if !namePattern.MatchString(name) {
+		return invalid("a name has lowercase letters, digits and dashes, and at most 63 of them")
+	}
+	return nil
+}
+
+// Invalid is an error about what someone typed.
+func Invalid(format string, args ...any) error { return invalid(format, args...) }
+
 // AddS3 tries a bucket and saves it with what it can do. Nothing is saved when
 // it can't be used.
 func AddS3(ctx context.Context, db *database.DB, box *secrets.Box, name string, place storage.S3Place, keys storage.S3Keys, by string) (*database.StorageDestination, error) {
-	if !namePattern.MatchString(name) {
-		return nil, invalid("a name has lowercase letters, digits and dashes, and at most 63 of them")
+	if err := CheckName(name); err != nil {
+		return nil, err
 	}
 	place.Endpoint = strings.ToLower(strings.TrimRight(strings.TrimSpace(place.Endpoint), "/"))
 	place.Bucket = strings.TrimSpace(place.Bucket)
@@ -116,7 +127,7 @@ func try(ctx context.Context, s *storage.S3) (storage.Provides, error) {
 	return can, err
 }
 
-// Check tries a destination again and records how that went, in d too. What
+// Check tries outside S3 again and records how that went, in d too. What
 // it could do before stays when it doesn't answer. The error is the
 // destination's, or that nothing could be recorded.
 func Check(ctx context.Context, db *database.DB, box *secrets.Box, d *database.StorageDestination) error {
@@ -125,6 +136,12 @@ func Check(ctx context.Context, db *database.DB, box *secrets.Box, d *database.S
 	if err == nil {
 		can, err = try(ctx, s)
 	}
+	return Record(ctx, db, d, can, err)
+}
+
+// Record keeps how trying a destination went. err is why it can't be used,
+// if it can't.
+func Record(ctx context.Context, db *database.DB, d *database.StorageDestination, can storage.Provides, err error) error {
 	// Called off: nothing is known
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -139,7 +156,8 @@ func Check(ctx context.Context, db *database.DB, box *secrets.Box, d *database.S
 	return errors.Join(err, db.SetStorageDestinationCheck(d))
 }
 
-// Open is the store of a destination. It connects to nothing yet.
+// Open is the store of outside S3. It connects to nothing yet. The disk of a
+// node takes a connection to that: see internal/deploy.
 func Open(box *secrets.Box, d *database.StorageDestination) (storage.Store, error) {
 	// Not in one: a nil *S3 would be a Store
 	s, err := openS3(box, d)

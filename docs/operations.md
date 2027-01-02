@@ -56,6 +56,9 @@ environment before its setup command runs:
   automatically.
 - **Restoring**: **Restore** on the Backups tab replaces the volumes and
   redeploys what ran at the time, so code matches data (or keeps what runs now).
+- **On another node**: for when the app's own node is gone, or to move it. The
+  API and the MCP tool `restore_backup` take a `node`. See
+  [below](#restoring-on-another-node).
 
 Destroying an environment keeps its backups unless you choose otherwise, so
 even a purged environment can be restored. Expired previews take theirs
@@ -71,6 +74,32 @@ environments:
       before: upgrade          # setup (default), upgrade or never
       keep: 10
 ```
+
+### Restoring on another node
+
+```sh
+curl -X POST -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"node": "n2", "redeploy": true}' \
+  https://docktrine.example.com/api/apps/shop/prod/backups/12/restore
+```
+
+- **Where the data comes from**: a copy of the backup in another place. If there
+  is none, it comes from the old node, as long as that still answers.
+- **`redeploy` moves the app.** Once the data is on the new node, the app stops on
+  the old one and is deployed on the new one. Without `redeploy` only the
+  data is put there.
+- **What was written after the backup** isn't on the new node. The volumes on
+  the old node stay as they are.
+- **If the old node comes back,** it starts the app's old containers again, on the
+  old data. Stop them: Docktrine can't while the node is away. If the node
+  answered during the restore, they stay stopped.
+- **Change `node:` in `docktrine.yaml`,** or the next deploy goes back.
+- **Host directories** aren't in backups, so they aren't on the new node either.
+  The answer names them.
+- A volume with the same name that belongs to something else is never
+  written over: the restore is refused.
+- You need `backups.manage` on the new node, and to move the app
+  `apps.deploy` on both.
 
 ## When an app may have been taken over
 

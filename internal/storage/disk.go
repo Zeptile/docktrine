@@ -26,7 +26,10 @@ type Disk struct {
 	dir string
 }
 
-var _ NewPutter = (*Disk)(nil)
+var (
+	_ NewPutter = (*Disk)(nil)
+	_ Streamer  = (*Disk)(nil)
+)
 
 const unfinished = ".put-"
 
@@ -64,12 +67,26 @@ func gone(err error) bool {
 }
 
 func (d *Disk) Put(ctx context.Context, name string, size int64, data io.Reader) error {
+	if size < 0 {
+		return fmt.Errorf("%s: %w: %d", name, ErrSize, size)
+	}
 	return d.put(ctx, name, size, data, (*os.Root).Rename)
 }
+
+// PutStream is Put with data of any size.
+func (d *Disk) PutStream(ctx context.Context, name string, data io.Reader) error {
+	return d.put(ctx, name, anySize, data, (*os.Root).Rename)
+}
+
+// anySize is put's size when it isn't known.
+const anySize = -1
 
 // PutNew gives the finished file its name with a hard link, which fails when
 // the name is taken.
 func (d *Disk) PutNew(ctx context.Context, name string, size int64, data io.Reader) error {
+	if size < 0 {
+		return fmt.Errorf("%s: %w: %d", name, ErrSize, size)
+	}
 	if _, err := d.Stat(ctx, name); err == nil {
 		return fmt.Errorf("%s: %w", name, ErrExists)
 	} else if !errors.Is(err, ErrNotFound) {
@@ -91,9 +108,6 @@ func (d *Disk) put(ctx context.Context, name string, size int64, data io.Reader,
 	place func(root *os.Root, from, to string) error) error {
 	if err := CheckName(name); err != nil {
 		return err
-	}
-	if size < 0 {
-		return fmt.Errorf("%s: %w: %d", name, ErrSize, size)
 	}
 	root, err := d.open()
 	if err != nil {
@@ -119,6 +133,8 @@ func (d *Disk) put(ctx context.Context, name string, size int64, data io.Reader,
 	}
 	if err != nil {
 		root.Remove(temp)
+		// Also the directories that were made for it
+		tidy(root, map[string]bool{dir: true})
 		return fmt.Errorf("writing %s: %w", name, err)
 	}
 	// The file's name is in its directory, and the directory's in the one
@@ -171,9 +187,13 @@ func inTheWay(root *os.Root, dir string) bool {
 	return false
 }
 
-// fill copies exactly size bytes.
+// fill copies exactly size bytes, or all when it's anySize.
 func fill(ctx context.Context, file io.Writer, size int64, data io.Reader) error {
 	data = &reader{ctx: ctx, from: data}
+	if size == anySize {
+		_, err := io.Copy(file, data)
+		return err
+	}
 	n, err := io.Copy(file, io.LimitReader(data, size))
 	if err != nil {
 		return err

@@ -683,7 +683,7 @@ func (d *Deployer) takeBackup(ctx context.Context, cli *client.Client, plan *bac
 			logger.Error(dbErr, "Failed to record the backup")
 		}
 	}()
-	places, err := d.db.BackupPlaces(b.App, b.Environment)
+	places, err := d.placesFrom(b.App, b.Environment, plan.server.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -906,7 +906,7 @@ func (d *Deployer) pruneBackups(ctx context.Context, cli *client.Client, server 
 func (d *Deployer) pruneOwn(ctx context.Context, cli *client.Client, server *database.Server, app, env string, keep int, log printer) {
 	d.pruning.Lock()
 	defer d.pruning.Unlock()
-	places, err := d.db.BackupPlaces(app, env)
+	places, err := d.placesFrom(app, env, server.Name)
 	if err != nil {
 		log.Printf("WARNING: couldn't look for old backups: %v", err)
 		return
@@ -1135,169 +1135,6 @@ func (d *Deployer) BackupNow(env *database.Environment, createdBy string) (*data
 	return b, nil
 }
 
-// RestoreResult says what a restore did.
-type RestoreResult struct {
-	Backup *database.Backup `json:"backup"`
-	// The redeploy of the deployment the backup was taken with, if asked for
-	Deployment *database.Deployment `json:"deployment,omitempty"`
-	Message    string               `json:"message"`
-}
-
-// Restore replaces an environment's volumes, and its stack directory, with
-// a backup's. Its containers are stopped first. With redeploy, the
-// deployment that ran when the backup was taken is deployed again, so the
-// code matches the data; otherwise the stopped containers start again.
-func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, hostAccess bool, pull func(repo string) bool) (*RestoreResult, error) {
-	if b.Status != database.BackupSucceeded && b.Status != database.BackupElsewhere {
-		return nil, fmt.Errorf("backup #%d didn't finish, so it can't be restored", b.ID)
-	}
-	if redeploy && b.Spec == nil {
-		return nil, fmt.Errorf("backup #%d doesn't record what ran when it was taken, so it can only be restored without redeploying", b.ID)
-	}
-	if redeploy && !hostAccess {
-		server, err := d.db.ResolveServer(b.Spec.Node)
-		if err != nil {
-			return nil, err
-		}
-		reasons, err := d.allReasons(b.Spec, []string{server.Name})
-		if err != nil {
-			return nil, err
-		}
-		if len(reasons) > 0 {
-			return nil, hostAccessError(reasons)
-		}
-	}
-	if redeploy {
-		if err := d.CheckPull(pull, append(rawComposeImages(b.Spec.Compose), b.Spec.Image)...); err != nil {
-			return nil, err
-		}
-	}
-	if !validBackupPath(b.Path) {
-		return nil, fmt.Errorf("backup #%d has an invalid directory %q", b.ID, b.Path)
-	}
-	for _, item := range b.Items {
-		if !validArchiveName(item.File) {
-			return nil, fmt.Errorf("backup #%d has an invalid archive %q", b.ID, item.File)
-		}
-		if item.Kind == database.BackupItemStack && !validStackDir(item.Name, b.App+"-"+b.Environment) {
-			return nil, fmt.Errorf("backup #%d has an invalid stack directory %q", b.ID, item.Name)
-		}
-		if item.Kind == database.BackupItemVolume && !volumeNamePattern.MatchString(item.Name) {
-			return nil, fmt.Errorf("backup #%d has an invalid volume name %q", b.ID, item.Name)
-		}
-	}
-	server, err := d.db.ResolveServer(b.Server)
-	if err != nil {
-		return nil, err
-	}
-	if err := d.claim(b.App, b.Environment, "a restore is in progress"); err != nil {
-		return nil, err
-	}
-	released := false
-	release := func() {
-		if !released {
-			released = true
-			d.release(b.App, b.Environment)
-		}
-	}
-	defer release()
-
-	cli, err := connect(server)
-	if err != nil {
-		return nil, err
-	}
-	defer cli.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), backupTimeout)
-	defer cancel()
-
-	log := serverLog{prefix: fmt.Sprintf("restore of backup #%d to %s/%s: ", b.ID, b.App, b.Environment)}
-	started := time.Now()
-
-	w, err := d.workloadFor(b.App, b.Environment)
-	if err != nil {
-		return nil, err
-	}
-	// Everything is there and was read whole before the app stops
-	archives, done, err := d.fetchBackup(ctx, cli, b, log)
-	if err != nil {
-		return nil, err
-	}
-	defer done()
-	containers, err := environmentContainers(ctx, cli, w)
-	if err != nil {
-		return nil, err
-	}
-	stopped, err := stopRunning(ctx, cli, containers)
-	if len(stopped) > 0 {
-		log.Printf("Stopped %s", containerNames(stopped))
-	}
-	// Without a redeploy, or when restoring fails, what ran starts again
-	restart := !redeploy
-	defer func() {
-		if restart && len(stopped) > 0 {
-			if err := startAll(cli, stopped); err != nil {
-				log.Printf("WARNING: %v", err)
-			}
-		}
-	}()
-	if err != nil {
-		restart = true
-		return nil, err
-	}
-
-	for _, item := range b.Items {
-		at := time.Now()
-		if item.Kind == database.BackupItemVolume {
-			if _, err := cli.VolumeInspect(ctx, item.Name); errdefs.IsNotFound(err) {
-				// Destroyed with its volumes; create it as it was
-				if _, err := cli.VolumeCreate(ctx, volume.CreateOptions{Name: item.Name, Labels: item.Labels}); err != nil {
-					restart = true
-					return nil, fmt.Errorf("creating volume %s: %w", item.Name, err)
-				}
-			} else if err != nil {
-				restart = true
-				return nil, err
-			}
-		}
-		_, err := runHelper(ctx, cli, restoresFiles,
-			[]string{item.Name + ":/data", archives + ":/backup:ro"},
-			"sh", "-c", `test -s "/backup/$1" && find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -xzf "/backup/$1" -C /data`, "sh", item.File)
-		if err != nil {
-			restart = true
-			return nil, fmt.Errorf("restoring %s: %w", describeItem(item), err)
-		}
-		log.Printf("Restored %s (%s) in %s", describeItem(item), formatBytes(item.Size), since(at))
-	}
-	if err := d.db.SetBackupRestored(b.ID); err != nil {
-		return nil, err
-	}
-
-	res := &RestoreResult{Backup: b}
-	taken := b.CreatedAt.Local().Format("Jan 2 15:04")
-	res.Message = fmt.Sprintf("Restored backup #%d from %s in %s.", b.ID, taken, since(started))
-	if !redeploy {
-		if len(stopped) > 0 {
-			res.Message += " Its containers are starting again."
-		}
-		return res, nil
-	}
-
-	release()
-	what := "the deployment"
-	if b.DeploymentID != nil {
-		what = fmt.Sprintf("#%d", *b.DeploymentID)
-	}
-	dep, err := d.start(b.Spec, fmt.Sprintf("%s (restoring backup #%d)", createdBy, b.ID), startOptions{skipBackup: true, hostAccess: hostAccess, by: Access{Pull: pull}})
-	if err != nil {
-		// The data is back; what ran is stopped and shouldn't start on it
-		res.Message += fmt.Sprintf(" Redeploying %s didn't start: %v. Its containers are stopped; deploy it to start them.", what, err)
-		return res, nil
-	}
-	res.Deployment = dep
-	res.Message += fmt.Sprintf(" Redeploying %s as #%d.", what, dep.ID)
-	return res, nil
-}
-
 // validStackDir checks a stack directory recorded in a backup: a clean
 // absolute path, ending in the environment's project.
 func validStackDir(dir, project string) bool {
@@ -1343,6 +1180,14 @@ func (d *Deployer) DeleteBackup(b *database.Backup) error {
 }
 
 func (d *Deployer) deleteFromNode(b *database.Backup) error {
+	// Removed from Docktrine: nothing there can be reached any more, and its
+	// copies and its record still have to go
+	if now, err := d.db.GetServerByName(b.Server); err != nil {
+		return err
+	} else if now == nil {
+		logger.Warn(fmt.Sprintf("Backup #%d is forgotten. If %s still exists, its files are there, in %s", b.ID, b.Server, b.Path))
+		return nil
+	}
 	server, err := d.db.ResolveServer(b.Server)
 	if err != nil {
 		return fmt.Errorf("%w; the backup's files are on %s", err, b.Server)

@@ -162,3 +162,9 @@ scripts/storage-bed/network.sh lose 60                 # the gateway is gone for
 A power cut takes WireGuard away: set the mode again. What is deleted on a
 virtual machine comes back to this machine's disk with `bed.sh on N fstrim /data`,
 which `large.sh` does before it writes much.
+
+## Backups and restores
+
+These test Docktrine's own code, and need no bed. [`backups.sh`](backups.sh)
+backs up to destinations that fail and lie. [`restore.sh`](restore.sh) starts two
+nodes that keep each other's backups, kills one, and restores its app on the other.

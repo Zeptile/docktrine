@@ -605,7 +605,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups/{id}": {
             "delete": {
-                "description": "Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does.",
+                "description": "Delete a backup's files from its node, its copies in destinations, and its record. A destination that doesn't answer is tried again until it does. Of a node that was removed from Docktrine, the files stay.",
                 "produces": [
                     "application/json"
                 ],
@@ -646,7 +646,7 @@ const docTemplate = `{
         },
         "/apps/{app}/{env}/backups/{id}/restore": {
             "post": {
-                "description": "Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data.",
+                "description": "Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data. node restores it on another node, as when its own is gone: from a copy in a destination, or from the old node while that answers. With redeploy the environment moves there; without, only the data does.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12442,6 +12442,10 @@ const docTemplate = `{
                     ]
                 },
                 "message": {
+                    "type": "string"
+                },
+                "node": {
+                    "description": "Where the data is now",
                     "type": "string"
                 }
             }

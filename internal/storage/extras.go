@@ -21,6 +21,15 @@ type Linker interface {
 	Link(name, method string, lasts time.Duration) (string, error)
 }
 
+// Streamer is a store that takes an object whose size isn't known before, and
+// needs no parts for that.
+type Streamer interface {
+	// PutStream is Put, with all that data gives until io.EOF. Any other
+	// error of data leaves nothing: a source that broke off must not end
+	// with io.EOF.
+	PutStream(ctx context.Context, name string, data io.Reader) error
+}
+
 // Uploader is a store that takes an object in parts, in any order and from
 // several places, over days if need be. Put does that by itself for large
 // objects. Nobody sees the object before Finish.

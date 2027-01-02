@@ -28,6 +28,7 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg socket` | A mode of its own, in a container of its own ([below](#the-ingresss-socket-filter)): the filter between a node's ingress and Docker's socket |
 | `docktrine-wg send` | Another mode, in a container beside a volume: packs and encrypts it and sends it to where backups go (`internal/storage/sending`). Docktrine is at the other end of its input and outputs |
+| `docktrine-wg disk` | Another mode, in a container beside a directory of the node: keeps and reads objects there, for backups of other nodes (`internal/storage/nodedisk`). Docktrine is at the other end, as above |
 | `docktrine-wg socket check` | Whether that filter answers, and Docker behind it |
 | `docktrine-wg names` | Another mode of its own ([below](#names-for-containers-in-gvisor)): DNS for an environment's containers in gVisor |
 | `docktrine-wg names check` | Whether it answers |

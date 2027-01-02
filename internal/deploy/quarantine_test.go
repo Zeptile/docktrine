@@ -109,7 +109,7 @@ func TestQuarantineRefuses(t *testing.T) {
 	_, err = d.BackupNow(f.env, "test")
 	refused("a backup", err)
 	_, err = d.Restore(&database.Backup{App: "web", Environment: "prod", Server: "n1", Status: database.BackupSucceeded,
-		Path: BackupsDir() + "/web-prod/20260101-000000"}, false, "test", true, nil)
+		Path: BackupsDir() + "/web-prod/20260101-000000"}, RestoreOptions{CreatedBy: "test", HostAccess: true})
 	refused("a restore", err)
 	_, err = d.Destroy(f.env, true, true, false)
 	refused("destroying it", err)

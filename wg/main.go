@@ -27,6 +27,8 @@
 //	                           containers in gVisor (names.go)
 //	docktrine-wg send          and another: a volume to where backups go,
 //	                           encrypted (send.go)
+//	docktrine-wg disk          and another: objects in a directory of the
+//	                           node (disk.go)
 //
 // On a gateway with the network off, it runs for the load balancer's tcp
 // and udp ports alone: a config with no interface, only ports.
@@ -105,6 +107,12 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case "disk":
+		// The same
+		if diskCommand() != nil {
+			os.Exit(1)
+		}
+		return
 	case "sample":
 		// Its own table, not the agent's state: no lock, so the daemon
 		// keeps following local containers meanwhile
@@ -139,7 +147,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS], socket [check], send or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS], socket [check], send, disk or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
