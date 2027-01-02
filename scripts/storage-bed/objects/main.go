@@ -28,8 +28,10 @@ import (
 	"io/fs"
 	mrand "math/rand/v2"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -66,6 +68,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if args[0] == "put" {
 		f.IntVar(&p.count, "count", 100, "how many objects to write")
 		f.DurationVar(&p.duration, "for", 0, "keep writing for this long, in place of -count")
+		f.DurationVar(&p.pause, "pause", 0, "wait this long after each object, for steady light use")
 		f.Int64Var(&p.min, "min", 1<<10, "smallest object, in bytes")
 		f.Int64Var(&p.max, "max", 1<<20, "largest object, in bytes")
 		f.StringVar(&p.prefix, "prefix", "", "start of every key (default: a new one each time)")
@@ -128,6 +131,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 type putOptions struct {
 	count    int
 	duration time.Duration
+	pause    time.Duration
 	min, max int64
 	prefix   string
 	parallel int
@@ -147,6 +151,10 @@ func put(s store, o putOptions, list, stderr io.Writer) error {
 	var longest time.Duration
 	var listErr error
 
+	// Asked to stop: finish what was begun, and say what was written
+	asked, done := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer done()
+
 	next := make(chan int)
 	stop := make(chan struct{}) // the list can't be written: stop
 	start := time.Now()
@@ -156,6 +164,8 @@ func put(s store, o putOptions, list, stderr io.Writer) error {
 			select {
 			case next <- i:
 			case <-stop:
+				return
+			case <-asked.Done():
 				return
 			}
 		}
@@ -191,6 +201,7 @@ func put(s store, o putOptions, list, stderr io.Writer) error {
 					bytes += size
 				}
 				mu.Unlock()
+				time.Sleep(o.pause)
 				if err != nil {
 					time.Sleep(200 * time.Millisecond) // a store that is gone refuses at once
 				}

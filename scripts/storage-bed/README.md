@@ -45,6 +45,7 @@ is opened here. The number at the end of `PREFIX` picks the network:
 | `stop` | An orderly shutdown. | |
 | `fill` | `/data` has no room left, or only so many MB. | The node's other disk, with Docker's images, stays as it was. |
 | `slow` | Delay, and if given a speed and a loss, each way: 50 ms is 100 ms there and back. It stays after a restart. | A slow link to only some nodes: it is for all traffic of the node, this machine's too. |
+| `apart` | Sites with slow links between them: `apart 20ms,50mbit 1 2 3,4` delays and narrows what each node sends to the other sites. This machine still reaches every node at full speed. `plug` ends it, a node at a time. | One link that several nodes of a site share: each has its own |
 | `unplug` | Everything is dropped, without a word to the other side. `on` still works. | A closed port, which answers at once |
 
 Measured with the self-test, files being written with no sync: 32,766 of
@@ -82,6 +83,20 @@ scripts/storage-bed/engines.sh rounds 10 all           # a minute each
 scripts/storage-bed/engines.sh lose one index
 ```
 
+Changes are tried while objects are written and read through every node:
+
+```sh
+scripts/storage-bed/engines.sh up garage safe 1 2 3    # on three of five nodes
+scripts/storage-bed/engines.sh stock 300               # MB to move around
+scripts/storage-bed/engines.sh busy grow 4
+scripts/storage-bed/engines.sh busy drain 2
+scripts/storage-bed/engines.sh busy upgrade dxflrs/garage:v2.5.0
+scripts/storage-bed/engines.sh limits                  # what its S3 has
+```
+
+Garage takes more than 10 minutes for each `grow` and `drain`.
+
 After a round with a loss it starts over with an empty cluster, so that the
 next one doesn't find the damage. A disk image here never shrinks: with
-several beds, take them down now and then.
+several beds, take them down now and then. `busy` and `stock` stop when less
+than 10 GB is free here.

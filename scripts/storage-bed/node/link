@@ -2,6 +2,7 @@
 # The node's link, both ways. What is set survives a restart of the node.
 #
 #   link slow DELAY [RATE] [LOSS]   # as tc netem takes them: 50ms 20mbit 1%
+#   link far DELAY[,RATE[,LOSS]] ADDRESS...   # only what it sends to these
 #   link down                       # everything is dropped, as with no cable
 #   link up                         # back to normal
 #   link show
@@ -11,10 +12,13 @@ set -euo pipefail
 state=/var/lib/bed-link
 # A virtual machine's cable is its tap; a container's is eth0
 dev=eth0
+# What the node sends leaves through eth0 either way
+out=eth0
 [ ! -e /sys/class/net/tap0 ] || dev=tap0
 
 clear_link() {
 	tc qdisc del dev $dev root 2>/dev/null || true
+	tc qdisc del dev $out root 2>/dev/null || true
 	tc qdisc del dev $dev ingress 2>/dev/null || true
 	ip link del ifb0 2>/dev/null || true
 }
@@ -30,6 +34,21 @@ shape() { # shape NETEM-ARGUMENTS...
 	tc filter add dev $dev parent ffff: protocol all matchall action mirred egress redirect dev ifb0
 }
 
+far() { # far DELAY[,RATE[,LOSS]] ADDRESS...
+	local delay rate loss address
+	IFS=, read -r delay rate loss <<<"$1"
+	shift
+	[ $# -gt 0 ] || { echo "link: far from what?" >&2; return 2; }
+	clear_link
+	# Everything goes through the second band, and only these through the first
+	tc qdisc add dev $out root handle 1: prio bands 2 priomap 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+	tc qdisc add dev $out parent 1:1 netem limit "$([ -z "$rate" ] && echo 100000 || echo 1000)" \
+		delay "$delay" ${rate:+rate "$rate"} ${loss:+loss "$loss"}
+	for address in "$@"; do
+		tc filter add dev $out parent 1: protocol ip prio 1 u32 match ip dst "$address/32" flowid 1:1
+	done
+}
+
 set_link() {
 	case "$1" in
 	slow)
@@ -38,6 +57,7 @@ set_link() {
 		[ -z "${3:-}" ] || limit=1000
 		shape limit $limit delay "$2" ${3:+rate "$3"} ${4:+loss "$4"}
 		;;
+	far) far "${@:2}" ;;
 	down) shape loss 100% ;;
 	up) clear_link ;;
 	*) echo "link: $1?" >&2; return 2 ;;
