@@ -11,9 +11,9 @@ set -euo pipefail
 
 files=
 all=true
-# What a release's notes change: the change log, docs, and the date of the
+# Docs, the license, and what a release's notes change: also the date of the
 # advisories in versions.yaml, which the go job tests
-docs='^(.*\.md|docs/.*|internal/nodechecks/versions\.yaml)$'
+docs='^(LICENSE|NOTICE|.*\.md|docs/.*|internal/nodechecks/versions\.yaml)$'
 if [[ -n "${1:-}" ]]; then
 	files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
 	echo "Changed:" >&2
