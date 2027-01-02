@@ -69,7 +69,9 @@ bed.sh on 1 objects put -dir /data/files -sync -list - -for 60s >written
 ```
 
 `-disk` uses a directory too, but through Docktrine's own code for it
-(`internal/storage`). The directory must exist.
+(`internal/storage`). The directory must exist. With `-encrypt PASSPHRASE` the
+objects are encrypted as Docktrine does it; `check` needs the same one, and calls
+a damaged object unreadable, with the reason.
 
 ## Garage and SeaweedFS
 

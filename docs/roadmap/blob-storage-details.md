@@ -103,9 +103,15 @@ pieces, each
   database or the list. Where neither has it, the last piece is opened too, as
   otherwise a shortened object looks whole.
 - Data is given out a piece at a time, each after its check. When one fails,
-  the connection is broken off: never a complete answer.
+  the connection is broken off: never a complete answer. The first piece is
+  checked before there is an answer at all.
+- A part takes up to three requests: the header, the last piece and the part. If
+  the object was written again between them, the header has another salt, and
+  reading starts over.
 - SHA-256 of the whole object, as stored, is kept in the database or the list,
-  and compared after writing where the store gives one, and when checking.
+  and compared after writing where the store gives one, when the whole object is
+  read, and when checking. It also finds an older object put back under the same
+  name, which opens like the right one. In a part, only another size shows that.
 
 **A vector for step 11.** Storage key `00 01 … 1f`, key ID `01 02 … 08`, salt 32
 times `a0`, name `backups/0000/1`, and the first 65,539 bytes of `docktrine`
@@ -119,7 +125,9 @@ once a kit that holds it was downloaded, and old ones stay as long as anything
 needs them.
 
 **A node never gets a storage key.** For a backup it gets the key of that one
-object. For streams it gets none: the gate encrypts.
+object, for one try: the same key for different data would weaken the encryption,
+so a backup that starts over gets a new one. For streams it gets none: the gate
+encrypts.
 
 **What isn't encrypted by this:** data on the disk it came from, such as
 today's volume backups on the app's own node and the registry's folder; images
@@ -138,7 +146,8 @@ One interface, `Store` in `internal/storage`: `Put(name, size, reader)`,
 what unfinished writes left, and, where there is one, `PutNew` and, from the steps
 that need them, `Link(name, method, for how long)` and uploads in parts. What each
 must do is written there, and `internal/storage/storagetest` tests it on every
-backend.
+backend. `Encrypted` is a `Store` around any of them, for the objects of one
+install.
 
 | | Disk here | Disk of a node | Outside S3 | Cluster |
 | --- | --- | --- | --- | --- |

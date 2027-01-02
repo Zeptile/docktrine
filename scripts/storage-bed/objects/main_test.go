@@ -101,6 +101,23 @@ func TestDisk(t *testing.T) {
 	}
 }
 
+func TestEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	list, stderr, err := objects(t, "", "put", "-disk", dir, "-encrypt", "x", "-list", "-", "-count", "3", "-max", "5000", "-prefix", "p")
+	if err != nil {
+		t.Fatal(err, stderr)
+	}
+	if stdout, _, err := objects(t, list, "check", "-disk", dir, "-encrypt", "x", "-list", "-"); err != nil {
+		t.Errorf("got %q, %v", stdout, err)
+	}
+	if stdout, _, err := objects(t, list, "check", "-disk", dir, "-encrypt", "y", "-list", "-"); err == nil || strings.Count(stdout, "unreadable") != 3 {
+		t.Errorf("with another key: %q, %v", stdout, err)
+	}
+	if _, _, err := objects(t, list, "check", "-dir", dir, "-encrypt", "x", "-list", "-"); err == nil {
+		t.Error("-encrypt is ignored with -dir")
+	}
+}
+
 func TestS3(t *testing.T) {
 	t.Setenv("AWS_ACCESS_KEY_ID", "key")
 	t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
